@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Agent Graph Studio — LangGraph builder</title>
+<link rel="stylesheet" href="styles.css?v=9">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <circle cx="6" cy="6" r="2.2"></circle>
+        <circle cx="18" cy="12" r="2.2"></circle>
+        <circle cx="6" cy="18" r="2.2"></circle>
+        <path d="M8 7l8 4M8 17l8-4"></path>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <strong>Agent Graph Studio</strong>
+      <span>LangGraph builder &middot; local studio</span>
+    </div>
+  </div>
+
+  <div class="project">
+    <input id="graph-name" class="graph-name" value="support-triage" spellcheck="false" aria-label="Graph name">
+    <span class="badge" id="graph-stats">0 nodes</span>
+  </div>
+
+  <div class="actions">
+    <button class="icon-btn" id="btn-templates" title="Start from a template">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+    </button>
+    <button class="icon-btn wide" id="btn-library" title="Saved agents — open, save current, delete" aria-label="Saved agents library">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="5" rx="1.2"/><path d="M5.5 9v9.5a1.5 1.5 0 001.5 1.5h10a1.5 1.5 0 001.5-1.5V9"/><path d="M10 13.5h4"/></svg>
+      <span>Library</span>
+    </button>
+    <button class="icon-btn wide" id="btn-trails" title="Run trails — read-only look at research run evidence (serve.py only)" aria-label="Run trails">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="18.5" r="1.8"/><circle cx="11" cy="12.7" r="1.8"/><circle cx="16.5" cy="6.9" r="1.8"/><path d="M7 17l3-3.1 4.5-5.8" opacity="0.55"/></svg>
+      <span>Trails</span>
+    </button>
+    <button class="icon-btn" id="btn-state" title="State schema">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-tidy" title="Auto-arrange nodes">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="4" width="6.5" height="5" rx="1.4"/><rect x="14" y="4" width="6.5" height="5" rx="1.4"/><rect x="8.75" y="15" width="6.5" height="5" rx="1.4"/><path d="M6.75 9v3h10.5V9M12 12v3"/></svg>
+    </button>
+    <button class="icon-btn wide" id="btn-import" title="Upload graph JSON (open a local file)" aria-label="Upload graph JSON">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/>
+<path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
+      <span>Import</span>
+    </button>
+    <button class="icon-btn" id="btn-export" title="Download JSON / Python / run instructions" aria-label="Download JSON, a Python skeleton, or run instructions">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
+    </button>
+    <span class="actions-sep"></span>
+    <button class="btn ghost" id="btn-copilot" title="Ask the graph copilot (proposes tool calls before applying)">
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.5 4.2 4.2 1.5-4.2 1.5L12 15l-1.5-4.3L6.3 9.2l4.2-1.5z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+      <span>Copilot</span>
+    </button>
+    <button class="btn ghost" id="btn-validate" title="Check the graph">Validate</button>
+    <button class="btn primary" id="btn-run" title="Walk the graph (mock execution)">
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5z"></path></svg>
+      <span>Run</span>
+    </button>
+    <input type="file" id="file-import" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="palette">
+    <div class="panel-head">
+      <span>Nodes</span>
+      <span class="hint">drag &rarr; canvas</span>
+    </div>
+    <div class="palette-list" id="palette-list"></div>
+    <div class="palette-foot">
+      <p><b>Connect</b> drag from a port (right) to a port (left).</p>
+      <p><b>Binding</b> shift-drag for a dashed resource edge.</p>
+      <p><b>Keys</b> delete removes selection, esc cancels.</p>
+      <button class="btn tiny ghost" id="btn-reset">Reset demo</button>
+    </div>
+  </aside>
+
+  <section class="stage">
+    <div class="canvas" id="canvas">
+      <div class="world" id="world">
+        <svg class="edges" id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="nodes" id="nodes"></div>
+      </div>
+
+      <div class="canvas-empty" id="canvas-empty">
+        <div class="empty-glyph">+</div>
+        <div>
+          <strong>Empty canvas</strong>
+          <span>Drag a node from the left to start, or click a palette card.</span>
+        </div>
+      </div>
+
+      <div class="canvas-toolbar">
+        <button class="icon-btn" id="zoom-out" title="Zoom out">&minus;</button>
+        <button class="zoom-label" id="zoom-label" title="Reset to 100%">100%</button>
+        <button class="icon-btn" id="zoom-in" title="Zoom in">+</button>
+        <span class="toolbar-sep"></span>
+        <button class="icon-btn wide" id="zoom-fit" title="Fit graph">Fit</button>
+      </div>
+    </div>
+
+    <div class="console" id="console">
+      <div class="console-head">
+        <div class="console-title">
+          <span class="console-dot" id="console-dot"></span>
+          <div class="console-tabs">
+            <button class="console-tab active" data-ctab="log">Execution</button>
+            <button class="console-tab" data-ctab="chat">Chat</button>
+          </div>
+        </div>
+        <div class="console-actions">
+          <button class="btn tiny ghost" id="btn-console-clear">Clear</button>
+          <button class="icon-btn" id="btn-console-toggle" title="Toggle panel">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 14l6-6 6 6"></path></svg>
+          </button>
+        </div>
+      </div>
+      <div class="console-body" id="console-body"></div>
+      <div class="chat-body" id="chat-body" hidden>
+        <div class="chat-log" id="chat-log"></div>
+        <div class="chat-compose">
+          <input id="chat-input" placeholder="Message the graph, e.g. &quot;My invoice is wrong&quot;" aria-label="Chat message">
+          <button class="btn primary sm" id="chat-send">Send</button>
+        </div>
+      </div>
+      <div class="pause-bar" id="pause-bar" hidden>
+        <div class="review-body" id="review-body" hidden></div>
+        <div class="pause-row">
+          <span id="pause-text">Paused</span>
+          <div class="review-actions" id="review-actions" hidden></div>
+          <button class="btn primary sm" id="pause-continue">Continue</button>
+          <button class="btn ghost sm" id="pause-stop">Stop</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="inspector" id="inspector"></aside>
+</main>
+
+<aside class="copilot" id="copilot" hidden aria-label="Graph copilot">
+  <header class="copilot-head">
+    <div class="copilot-heading">
+      <div class="copilot-title">Graph Copilot <span class="cp-badge" id="copilot-mode-badge">local models</span></div>
+      <div class="copilot-sub">It proposes tool calls; nothing changes until you apply.</div>
+    </div>
+    <div class="copilot-head-actions">
+      <button class="btn ghost sm" id="copilot-undo" type="button" disabled title="Undo the last applied proposal">Undo</button>
+      <button class="icon-btn" id="copilot-close" type="button" title="Close copilot">&times;</button>
+    </div>
+  </header>
+  <div class="copilot-modelbar">
+    <label for="copilot-model">Planner</label>
+    <select id="copilot-model" aria-label="Copilot planner">
+      <option value="rules">Rules (offline)</option>
+    </select>
+    <span class="cp-model-status" id="copilot-model-status">checking local models...</span>
+  </div>
+  <div class="copilot-log" id="copilot-log">
+    <div class="copilot-help">
+      <p>Ask for a graph change in plain words. The planner maps it to the studio's own tools, you see the calls, and applying them is one click.</p>
+      <p class="muted small">Model mode calls your local Ollama daemon through <code>serve.py</code>; no request leaves this machine. Rules mode works offline from <code>file://</code>.</p>
+    </div>
+  </div>
+  <div class="copilot-diag" id="copilot-diag" aria-live="polite"></div>
+  <div class="copilot-chips" id="copilot-chips">
+    <button type="button" data-cp-prompt="Add a human review after Draft reply">Add human review</button>
+    <button type="button" data-cp-prompt="Connect Technical agent to End">Wire technical to end</button>
+    <button type="button" data-cp-prompt="Add state channel summary as str">Add a state channel</button>
+    <button type="button" data-cp-prompt="Tidy the layout">Tidy layout</button>
+    <button type="button" data-cp-prompt="Build the approval pipeline">Load approval template</button>
+    <button type="button" data-cp-prompt="Validate the graph">Validate</button>
+  </div>
+  <form class="copilot-compose" id="copilot-form">
+    <input id="copilot-input" placeholder='e.g. "Add a router after Classifier"' autocomplete="off" aria-label="Copilot request">
+    <button class="btn primary sm" id="copilot-send" type="submit">Plan</button>
+  </form>
+  <div class="copilot-foot">tools: add_node, connect, add_channel, set_breakpoint, rename, delete_node, load_template, tidy, validate</div>
+</aside>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Download graph files">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Download graph files</div>
+        <div class="modal-sub">Graph JSON, a LangGraph Python skeleton, and how to run it</div>
+      </div>
+      <button class="icon-btn" id="modal-close" title="Close">&times;</button>
+    </div>
+    <div class="modal-tabs">
+      <button class="tab active" data-tab="json">graph.json</button>
+      <button class="tab" data-tab="py">graph.py</button>
+      <button class="tab" data-tab="use">use</button>
+    </div>
+    <pre class="code" id="modal-code"></pre>
+    <div class="modal-foot">
+      <span class="muted small" id="modal-note"></span>
+      <div class="modal-actions">
+        <button class="btn ghost" id="modal-copy">Copy</button>
+        <button class="btn primary" id="modal-download">Download</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="templates-modal" hidden>
+  <div class="modal-card templates-card" role="dialog" aria-modal="true" aria-label="Templates">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Templates</div>
+        <div class="modal-sub">Pre-wired patterns; loading one replaces the current graph</div>
+      </div>
+      <button class="icon-btn" id="templates-close" title="Close">&times;</button>
+    </div>
+    <p class="templates-sub">Each template is a starting shape, not a finished agent. Node bodies stay stubs in the exported code.</p>
+    <div class="template-grid" id="template-grid"></div>
+  </div>
+</div>
+
+<div class="modal" id="library-modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Saved agents">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Saved agents</div>
+        <div class="modal-sub">Snapshots live in this browser; each row can also become a JSON file</div>
+      </div>
+      <button class="icon-btn" id="library-close" title="Close">&times;</button>
+    </div>
+    <div id="library-list"></div>
+    <div class="modal-foot">
+      <span class="muted small">Snapshots carry the graph, schema and breakpoints — not run outputs.</span>
+      <div class="modal-actions">
+        <button class="btn primary" id="library-save">Save current agent</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="trails-modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Run trails">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Run trails</div>
+        <div class="modal-sub">Read-only research run evidence — cadence stamps, per-call traces, aborted records</div>
+      </div>
+      <button class="icon-btn" id="trails-close" title="Close">&times;</button>
+    </div>
+    <div id="trails-body" style="padding:6px 14px 12px;overflow-y:auto;max-height:52vh"></div>
+    <div class="modal-foot">
+      <span class="muted small">Reads /agents/runs on serve.py (AGENTS_RUNS_DIR); nothing here writes.</span>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toast-wrap"></div>
+
+<script src="app.js?v=8"></script>
+</body>
+</html>
