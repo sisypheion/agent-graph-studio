@@ -1,0 +1,66 @@
+/* ---------- top bar ---------- */
+.topbar {
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 16px;
+  background: rgba(13, 17, 25, 0.92);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 20;
+}
+
+.brand { display: flex; align-items: center; gap: 10px; flex: none; }
+.brand-mark {
+  width: 32px; height: 32px;
+  border-radius: 9px;
+  display: grid; place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #6d7cff 0%, #a855f7 100%);
+  box-shadow: 0 6px 18px -6px rgba(124, 140, 255, 0.7);
+}
+.brand-mark svg { width: 20px; height: 20px; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.25; }
+.brand-text strong { font-size: 13.5px; letter-spacing: -0.01em; }
+.brand-text span { font-size: 10.5px; color: var(--muted-2); }
+
+.project { display: flex; align-items: center; gap: 10px; flex: none; }
+.graph-name {
+  width: 190px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 9px;
+}
+.graph-name:hover { border-color: var(--border-2); }
+.graph-name:focus { outline: none; border-color: var(--accent); background: var(--bg-2); }
+
+.badge {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  border: 1px solid var(--border-2);
+  border-radius: 99px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+
+.actions { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+
+
+.actions-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: 208px minmax(0, 1fr) 290px; }
+  .graph-name { width: 150px; }
+  /* the three labeled evidence buttons collapse back to icons when the
+     header is tight: same affordances, no added overflow under 1180px */
+  #btn-library, #btn-trails, #btn-import { width: 28px; padding: 0; grid-auto-flow: row; }
+  #btn-library > span, #btn-trails > span, #btn-import > span { display: none; }
+}
+

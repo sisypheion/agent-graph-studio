@@ -216,8 +216,8 @@ Decider node on a model without the `decision` capability), and a Decider with
 no labels to rank. A cycle closed by a conditional router branch (LangGraph's
 loop-back pattern, e.g. send a draft back after review) is a warning; a cycle
 over unconditional flow edges is an error.
-`index.html` keeps asset versions in its tags (`app.js?v=5`,
-`styles.css?v=7`) so a stale HTTP-cached script cannot resurrect an old
+`index.html` keeps asset versions in its tags (`src/...?v=2`,
+`styles/...css?v=11`) so a stale HTTP-cached script cannot resurrect an old
 hard-coded list; bump the version on future edits.
 
 The proposal boundary is unchanged. In addition, the client adapts model output
@@ -339,13 +339,19 @@ surface without changing the core interaction being evaluated.
 
 ## Files
 
-- `index.html` — layout, canvas, inspector, console, modals.
-- `styles.css` — theme and node/edge/console styling.
-- `app.js` — graph model, rendering, drag/connect, validation, mock run engine,
-  templates, persistence, JSON/Python export, copilot tools, rules planner and
-  local-model planner.
+- `index.html` — layout, canvas, inspector, console, modals; loads classic scripts in layer order without a build step.
+- `styles/` — theme and node/edge/console styling, split by section and linked in cascade order (`tokens`, `base`, `topbar`, `palette`, `canvas`, `console`, `inspector`, `modals`, `copilot`, `library`).
+- `src/` — browser source loaded into one `globalThis.AGS` namespace:
+  - `core/` — `util`, `http`, lazy `dom` handles, `store` state and localStorage persistence.
+  - `domain/` — graph model, schema, vocabulary, models, validation, layout, mutations, exporter.
+  - `engine/` — mock execution, decider requests, run walk/plan/chat.
+  - `ui/` — canvas, view, drag, inspector, palette, console, chat, review, modal, export modal, chrome, overlay.
+  - `features/` — resources, templates, saved-agents library, run trails, and `copilot/` tools/planners/drawer.
+  - `main.js` — composition root; wires layer effects, binds UI/features, exposes `window.GraphCopilot` and boots.
 - `serve.py` — static server plus the loopback Ollama discovery/chat bridge.
 - `screenshots/` — reference captures of the studio.
+
+Entry modes: open `index.html` directly via `file://` for the rules-based copilot with no server, or run `python3 serve.py` and open <http://127.0.0.1:8770/> for the served local-model mode.
 
 ## Next steps for the real project
 

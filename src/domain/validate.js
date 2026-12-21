@@ -1,0 +1,147 @@
+(function (AGS) {
+  'use strict';
+  AGS.domain = AGS.domain || {};
+  const { simpleCond } = AGS.domain.exporter;
+
+  let getState = () => null;
+  let deciderFeedOf = () => null;
+  let fx = { openConsole() {}, log() {}, toast() {} };
+
+  function configure(effects = {}) {
+    if (typeof effects.getState === 'function') getState = effects.getState;
+    if (typeof effects.deciderFeedOf === 'function') deciderFeedOf = effects.deciderFeedOf;
+    if (effects.fx) fx = { ...fx, ...effects.fx };
+  }
+
+  function findCycle() {
+    const state = getState();
+    const nodeById = (id) => state.nodes.find((n) => n.id === id);
+    const flow = state.edges.filter((e) => e.kind !== 'resource');
+    const adj = new Map();
+    for (const e of flow) {
+      if (!adj.has(e.from)) adj.set(e.from, []);
+      adj.get(e.from).push(e.to);
+    }
+    const color = new Map();
+    const stack = [];
+    let cycle = null;
+    let cycleEdge = null;
+    const dfs = (id) => {
+      color.set(id, 1);
+      stack.push(id);
+      for (const next of adj.get(id) || []) {
+        if (cycle) return;
+        if (color.get(next) === 1) {
+          cycle = stack.slice(stack.indexOf(next)).concat(next);
+          cycleEdge = flow.find((e) => e.from === id && e.to === next);
+          return;
+        }
+        if (!color.get(next)) dfs(next);
+        if (cycle) return;
+      }
+      stack.pop();
+      color.set(id, 2);
+    };
+    for (const n of state.nodes) if (!color.get(n.id)) dfs(n.id);
+    /* A cycle closed by a conditional router branch is the loop-back pattern
+       LangGraph supports (e.g. send the draft back after review); flag it as a
+       warning-shaped note. A cycle over unconditional flow edges is a real
+       error: the graph re-visits a node on every path. */
+    const conditionalBack = cycleEdge && cycleEdge.fromPort
+      && nodeById(cycleEdge.from)?.type === 'router';
+    return cycle ? { path: cycle, conditionalBack } : null;
+  }
+
+  function validateGraph() {
+    const state = getState();
+    const nodeById = (id) => state.nodes.find((n) => n.id === id);
+    const models = AGS.domain.models;
+    const issues = [];
+    const nodes = state.nodes;
+    const flow = state.edges.filter((e) => e.kind !== 'resource');
+    const starts = nodes.filter((n) => n.type === 'start');
+
+    if (!starts.length) issues.push({ level: 'error', text: 'No Start node: the graph has no entry point' });
+    if (!nodes.some((n) => n.type === 'end')) issues.push({ level: 'warn', text: 'No End node: the run has no terminal state' });
+
+    for (const n of nodes) {
+      if (n.type !== 'router' || !deciderFeedOf(n)) continue;
+      if (!(n.config.routes || []).some((r) => simpleCond(r.expr) === 'always')) {
+        issues.push({ level: 'warn', text: `${n.config.title} is fed by a Decider but has no else (always) route: gate redirects and unmatched labels would ride the last route` });
+      }
+    }
+
+    const cycle = findCycle();
+    if (cycle) {
+      if (cycle.conditionalBack) {
+        issues.push({ level: 'warn', text: 'Conditional loop detected: ' + cycle.path.map((id) => nodeById(id)?.config.title || id).join(' -> ') + ' (closes on a router branch; intended pattern, check the route conditions)' });
+      } else {
+        issues.push({ level: 'error', text: 'Cycle detected: ' + cycle.path.map((id) => nodeById(id)?.config.title || id).join(' -> ') });
+      }
+    }
+
+    if (starts.length) {
+      const reachable = new Set();
+      const queue = [starts[0].id];
+      while (queue.length) {
+        const id = queue.shift();
+        if (reachable.has(id)) continue;
+        reachable.add(id);
+        for (const e of flow) if (e.from === id) queue.push(e.to);
+      }
+      const unreachable = nodes.filter((n) => !reachable.has(n.id) && n.type !== 'tool' && n.type !== 'memory');
+      if (unreachable.length) issues.push({ level: 'warn', text: 'Unreachable from Start: ' + unreachable.map((n) => n.config.title).join(', ') });
+    }
+
+    const declared = new Set(state.schema.map((c) => c.key));
+    for (const n of nodes) {
+      if (n.type === 'router') {
+        for (const r of n.config.routes || []) {
+          if (!flow.some((e) => e.from === n.id && e.fromPort === r.id)) {
+            issues.push({ level: 'warn', text: `Router "${n.config.title}": branch "${r.label}" has no outgoing edge` });
+          }
+        }
+      }
+      if (!['end', 'memory'].includes(n.type) && n.type !== 'tool' && !flow.some((e) => e.from === n.id)) {
+        issues.push({ level: 'warn', text: `"${n.config.title}" has no outgoing flow edge` });
+      }
+      if (n.type === 'subgraph' && !String(n.config.graph || '').trim()) {
+        issues.push({ level: 'warn', text: `Subgraph "${n.config.title}": no graph variable named` });
+      }
+      if (n.type === 'decider' && !(n.config.labels || []).filter(Boolean).length) {
+        issues.push({ level: 'warn', text: `Decider "${n.config.title}": no labels to rank` });
+      }
+      for (const key of n.config.writes || []) {
+        if (key && !declared.has(key)) {
+          issues.push({ level: 'warn', text: `"${n.config.title}" writes "${key}", which is not declared in the state schema` });
+        }
+      }
+      if ((n.type === 'llm' || n.type === 'agent' || n.type === 'decider') && models.modelsReady()) {
+        const m = models.localModels().find((x) => x.name === n.config.model);
+        const needed = n.type === 'agent' ? ['completion', 'tools'] : n.type === 'decider' ? ['decision'] : ['completion'];
+        if (!m) {
+          issues.push({ level: 'warn', text: `"${n.config.title}" pins model "${n.config.model}", which is not installed locally` });
+        } else {
+          const missing = needed.filter((c) => !models.hasCap(m, c));
+          if (missing.length) {
+            issues.push({ level: 'warn', text: `"${n.config.title}" pins model "${n.config.model}", which lacks ${missing.join(' + ')} for ${n.type} nodes` });
+          }
+        }
+      }
+    }
+
+    fx.openConsole();
+    if (!issues.length) {
+      fx.log(`Graph is valid: ${nodes.length} nodes, ${flow.length} flow edges`, 'ok');
+      fx.toast('Graph is valid');
+    } else {
+      issues.forEach((i) => fx.log(i.text, i.level === 'error' ? 'error' : 'warn'));
+      const errors = issues.filter((i) => i.level === 'error').length;
+      fx.log(`${issues.length} finding(s), ${errors} error(s)`, errors ? 'error' : 'warn');
+      fx.toast(errors ? `${errors} error(s) \u2014 see execution log` : `${issues.length} warning(s) \u2014 see execution log`, errors > 0);
+    }
+    return issues;
+  }
+
+  AGS.domain.validate = { configure, findCycle, validateGraph };
+})(globalThis.AGS = globalThis.AGS || {});
