@@ -1,0 +1,692 @@
+{
+  "models": [
+    {
+      "name": "nimble:latest",
+      "capabilities": [
+        "completion",
+        "tools",
+        "decision",
+        "vision"
+      ]
+    },
+    {
+      "name": "qwen3.5:9b-mlx",
+      "capabilities": [
+        "completion",
+        "tools",
+        "vision"
+      ]
+    }
+  ],
+  "input": {
+    "name": "support-triage",
+    "nodes": [
+      {
+        "id": "start",
+        "type": "start",
+        "x": 40,
+        "y": 340,
+        "config": {
+          "title": "Start",
+          "inputs": "messages, user_id",
+          "writes": []
+        }
+      },
+      {
+        "id": "intake",
+        "type": "llm",
+        "x": 280,
+        "y": 340,
+        "config": {
+          "title": "Intake",
+          "model": "old-cloud:latest",
+          "system": "Extract the customer's question and any account context from the message in plain language. Do not decide a category.",
+          "temperature": 0.2,
+          "maxTokens": 256,
+          "writes": [
+            "messages",
+            "intake"
+          ]
+        }
+      },
+      {
+        "id": "decide",
+        "type": "decider",
+        "x": 540,
+        "y": 340,
+        "config": {
+          "title": "Category",
+          "model": "nimble:latest",
+          "question": "Sort this support message by how it should be handled.",
+          "labels": [
+            "billing",
+            "technical",
+            "other"
+          ],
+          "minConfidence": 0,
+          "writes": [
+            "category",
+            "confidence"
+          ],
+          "labelDocs": {
+            "billing": "Money: charges, invoices, refunds, duplicate payments, subscription costs",
+            "technical": "Errors, crashes, broken features, API failures, login problems",
+            "other": "Anything else that is not clearly billing or a technical fault"
+          }
+        }
+      },
+      {
+        "id": "router",
+        "type": "router",
+        "x": 800,
+        "y": 300,
+        "config": {
+          "title": "Branches",
+          "routes": [
+            {
+              "id": "r_billing",
+              "label": "billing",
+              "expr": "category == 'billing'"
+            },
+            {
+              "id": "r_technical",
+              "label": "technical",
+              "expr": "category == 'technical'"
+            },
+            {
+              "id": "r_other",
+              "label": "other",
+              "expr": "True"
+            }
+          ],
+          "writes": []
+        }
+      },
+      {
+        "id": "billing_agent",
+        "type": "agent",
+        "x": 1080,
+        "y": 140,
+        "config": {
+          "title": "Billing agent",
+          "model": "qwen3.5:9b-mlx",
+          "tools": [
+            "sql_query",
+            "http_request"
+          ],
+          "maxIterations": 6,
+          "writes": [
+            "messages"
+          ]
+        }
+      },
+      {
+        "id": "tech_agent",
+        "type": "agent",
+        "x": 1080,
+        "y": 600,
+        "config": {
+          "title": "Technical agent",
+          "model": "qwen3.5:9b-mlx",
+          "tools": [
+            "web_search",
+            "http_request"
+          ],
+          "maxIterations": 8,
+          "writes": [
+            "messages"
+          ]
+        }
+      },
+      {
+        "id": "writer",
+        "type": "llm",
+        "x": 1360,
+        "y": 340,
+        "config": {
+          "title": "Draft reply",
+          "model": "another-cloud:latest",
+          "system": "Write a concise, friendly reply using the findings above. Do not invent account facts.",
+          "temperature": 0.4,
+          "maxTokens": 800,
+          "writes": [
+            "messages"
+          ]
+        }
+      },
+      {
+        "id": "review",
+        "type": "human",
+        "x": 1610,
+        "y": 340,
+        "config": {
+          "title": "Review",
+          "prompt": "Approve, edit or reject the drafted reply before it is sent.",
+          "actions": [
+            "approve",
+            "edit",
+            "reject"
+          ],
+          "writes": []
+        }
+      },
+      {
+        "id": "end",
+        "type": "end",
+        "x": 1860,
+        "y": 340,
+        "config": {
+          "title": "End",
+          "output": "messages[-1]",
+          "writes": []
+        }
+      },
+      {
+        "id": "search_tool",
+        "type": "tool",
+        "x": 820,
+        "y": 640,
+        "config": {
+          "title": "Web search",
+          "tool": "web_search",
+          "timeout": 30,
+          "writes": [
+            "tool_result"
+          ]
+        }
+      },
+      {
+        "id": "memory",
+        "type": "memory",
+        "x": 1610,
+        "y": 580,
+        "config": {
+          "title": "Memory saver",
+          "backend": "memory",
+          "threadId": "thread_id",
+          "writes": []
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "from": "start",
+        "to": "intake",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e2",
+        "from": "intake",
+        "to": "decide",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e3",
+        "from": "decide",
+        "to": "router",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e4",
+        "from": "router",
+        "to": "billing_agent",
+        "fromPort": "r_billing",
+        "kind": "flow"
+      },
+      {
+        "id": "e5",
+        "from": "router",
+        "to": "tech_agent",
+        "fromPort": "r_technical",
+        "kind": "flow"
+      },
+      {
+        "id": "e6",
+        "from": "router",
+        "to": "writer",
+        "fromPort": "r_other",
+        "kind": "flow"
+      },
+      {
+        "id": "e7",
+        "from": "billing_agent",
+        "to": "writer",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e8",
+        "from": "tech_agent",
+        "to": "writer",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e9",
+        "from": "writer",
+        "to": "review",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e10",
+        "from": "review",
+        "to": "end",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e11",
+        "from": "search_tool",
+        "to": "tech_agent",
+        "fromPort": null,
+        "kind": "resource",
+        "label": "tool"
+      },
+      {
+        "id": "e12",
+        "from": "writer",
+        "to": "memory",
+        "fromPort": null,
+        "kind": "resource",
+        "label": "checkpoint"
+      }
+    ],
+    "schema": [
+      {
+        "key": "messages",
+        "type": "messages",
+        "reducer": "add_messages"
+      },
+      {
+        "key": "intake",
+        "type": "str",
+        "reducer": null
+      },
+      {
+        "key": "category",
+        "type": "str",
+        "reducer": null
+      },
+      {
+        "key": "confidence",
+        "type": "any",
+        "reducer": null
+      },
+      {
+        "key": "user_id",
+        "type": "str",
+        "reducer": null
+      },
+      {
+        "key": "tool_result",
+        "type": "any",
+        "reducer": null
+      }
+    ]
+  },
+  "expected": {
+    "name": "support-triage",
+    "nodes": [
+      {
+        "id": "start",
+        "type": "start",
+        "x": 40,
+        "y": 340,
+        "config": {
+          "title": "Start",
+          "inputs": "messages, user_id",
+          "writes": []
+        }
+      },
+      {
+        "id": "intake",
+        "type": "llm",
+        "x": 280,
+        "y": 340,
+        "config": {
+          "title": "Intake",
+          "model": "qwen3.5:9b-mlx",
+          "system": "Extract the customer's question and any account context from the message in plain language. Do not decide a category.",
+          "systemSource": "inline",
+          "systemFile": "",
+          "inputSource": "state",
+          "inputFile": "",
+          "tools": [],
+          "skills": [],
+          "mcp": [],
+          "maxIterations": 1,
+          "temperature": 0.2,
+          "maxTokens": 256,
+          "writes": [
+            "messages",
+            "intake"
+          ]
+        }
+      },
+      {
+        "id": "decide",
+        "type": "decider",
+        "x": 540,
+        "y": 340,
+        "config": {
+          "title": "Category",
+          "model": "nimble:latest",
+          "question": "Sort this support message by how it should be handled.",
+          "labels": [
+            "billing",
+            "technical",
+            "other"
+          ],
+          "minConfidence": 0,
+          "writes": [
+            "category",
+            "confidence"
+          ],
+          "labelDocs": {
+            "billing": "Money: charges, invoices, refunds, duplicate payments, subscription costs",
+            "technical": "Errors, crashes, broken features, API failures, login problems",
+            "other": "Anything else that is not clearly billing or a technical fault"
+          }
+        }
+      },
+      {
+        "id": "router",
+        "type": "router",
+        "x": 800,
+        "y": 300,
+        "config": {
+          "title": "Branches",
+          "routes": [
+            {
+              "id": "r_billing",
+              "label": "billing",
+              "expr": "category == 'billing'"
+            },
+            {
+              "id": "r_technical",
+              "label": "technical",
+              "expr": "category == 'technical'"
+            },
+            {
+              "id": "r_other",
+              "label": "other",
+              "expr": "True"
+            }
+          ],
+          "writes": []
+        }
+      },
+      {
+        "id": "billing_agent",
+        "type": "llm",
+        "x": 1080,
+        "y": 140,
+        "config": {
+          "title": "Billing agent",
+          "model": "qwen3.5:9b-mlx",
+          "system": "You are a helpful assistant.",
+          "systemSource": "inline",
+          "systemFile": "",
+          "inputSource": "state",
+          "inputFile": "",
+          "tools": [
+            "sql_query",
+            "http_request"
+          ],
+          "skills": [],
+          "mcp": [],
+          "maxIterations": 6,
+          "temperature": 0.3,
+          "maxTokens": 1024,
+          "writes": [
+            "messages"
+          ]
+        }
+      },
+      {
+        "id": "tech_agent",
+        "type": "llm",
+        "x": 1080,
+        "y": 600,
+        "config": {
+          "title": "Technical agent",
+          "model": "qwen3.5:9b-mlx",
+          "system": "You are a helpful assistant.",
+          "systemSource": "inline",
+          "systemFile": "",
+          "inputSource": "state",
+          "inputFile": "",
+          "tools": [
+            "web_search",
+            "http_request"
+          ],
+          "skills": [],
+          "mcp": [],
+          "maxIterations": 8,
+          "temperature": 0.3,
+          "maxTokens": 1024,
+          "writes": [
+            "messages"
+          ]
+        }
+      },
+      {
+        "id": "writer",
+        "type": "llm",
+        "x": 1360,
+        "y": 340,
+        "config": {
+          "title": "Draft reply",
+          "model": "qwen3.5:9b-mlx",
+          "system": "Write a concise, friendly reply using the findings above. Do not invent account facts.",
+          "systemSource": "inline",
+          "systemFile": "",
+          "inputSource": "state",
+          "inputFile": "",
+          "tools": [],
+          "skills": [],
+          "mcp": [],
+          "maxIterations": 1,
+          "temperature": 0.4,
+          "maxTokens": 800,
+          "writes": [
+            "messages"
+          ]
+        }
+      },
+      {
+        "id": "review",
+        "type": "human",
+        "x": 1610,
+        "y": 340,
+        "config": {
+          "title": "Review",
+          "prompt": "Approve, edit or reject the drafted reply before it is sent.",
+          "actions": [
+            "approve",
+            "edit",
+            "reject"
+          ],
+          "writes": []
+        }
+      },
+      {
+        "id": "end",
+        "type": "end",
+        "x": 1860,
+        "y": 340,
+        "config": {
+          "title": "End",
+          "output": "messages[-1]",
+          "writes": []
+        }
+      },
+      {
+        "id": "search_tool",
+        "type": "tool",
+        "x": 820,
+        "y": 640,
+        "config": {
+          "title": "Web search",
+          "tool": "web_search",
+          "timeout": 30,
+          "writes": [
+            "tool_result"
+          ]
+        }
+      },
+      {
+        "id": "memory",
+        "type": "memory",
+        "x": 1610,
+        "y": 580,
+        "config": {
+          "title": "Memory saver",
+          "backend": "memory",
+          "threadId": "thread_id",
+          "writes": []
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "from": "start",
+        "to": "intake",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e2",
+        "from": "intake",
+        "to": "decide",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e3",
+        "from": "decide",
+        "to": "router",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e4",
+        "from": "router",
+        "to": "billing_agent",
+        "fromPort": "r_billing",
+        "kind": "flow"
+      },
+      {
+        "id": "e5",
+        "from": "router",
+        "to": "tech_agent",
+        "fromPort": "r_technical",
+        "kind": "flow"
+      },
+      {
+        "id": "e6",
+        "from": "router",
+        "to": "writer",
+        "fromPort": "r_other",
+        "kind": "flow"
+      },
+      {
+        "id": "e7",
+        "from": "billing_agent",
+        "to": "writer",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e8",
+        "from": "tech_agent",
+        "to": "writer",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e9",
+        "from": "writer",
+        "to": "review",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e10",
+        "from": "review",
+        "to": "end",
+        "fromPort": null,
+        "kind": "flow"
+      },
+      {
+        "id": "e11",
+        "from": "search_tool",
+        "to": "tech_agent",
+        "fromPort": null,
+        "kind": "resource",
+        "label": "tool"
+      },
+      {
+        "id": "e12",
+        "from": "writer",
+        "to": "memory",
+        "fromPort": null,
+        "kind": "resource",
+        "label": "checkpoint"
+      }
+    ],
+    "schema": [
+      {
+        "key": "messages",
+        "type": "messages",
+        "reducer": "add_messages"
+      },
+      {
+        "key": "intake",
+        "type": "str",
+        "reducer": null
+      },
+      {
+        "key": "category",
+        "type": "str",
+        "reducer": null
+      },
+      {
+        "key": "confidence",
+        "type": "any",
+        "reducer": null
+      },
+      {
+        "key": "user_id",
+        "type": "str",
+        "reducer": null
+      },
+      {
+        "key": "tool_result",
+        "type": "any",
+        "reducer": null
+      }
+    ],
+    "breakpoints": [],
+    "remaps": [
+      {
+        "type": "llm",
+        "title": "Intake",
+        "from": "old-cloud:latest",
+        "to": "qwen3.5:9b-mlx"
+      },
+      {
+        "type": "llm",
+        "title": "Draft reply",
+        "from": "another-cloud:latest",
+        "to": "qwen3.5:9b-mlx"
+      }
+    ]
+  }
+}

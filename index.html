@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="styles/canvas.css?v=12">
 <link rel="stylesheet" href="styles/console.css?v=12">
 <link rel="stylesheet" href="styles/inspector.css?v=13">
-<link rel="stylesheet" href="styles/modals.css?v=13">
+<link rel="stylesheet" href="styles/modals.css?v=14">
 <link rel="stylesheet" href="styles/copilot.css?v=12">
 <link rel="stylesheet" href="styles/library.css?v=13">
 </head>
@@ -83,9 +83,13 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
         <span>State</span>
       </button>
-      <button class="icon-btn wide" id="btn-tidy" title="Auto-arrange nodes" aria-label="Tidy layout">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="4" width="6.5" height="5" rx="1.4"/><rect x="14" y="4" width="6.5" height="5" rx="1.4"/><rect x="8.75" y="15" width="6.5" height="5" rx="1.4"/><path d="M6.75 9v3h10.5V9M12 12v3"/></svg>
+      <button class="icon-btn wide" id="btn-tidy" title="Arrange nodes left to right by flow" aria-label="Tidy layout: arrange nodes left to right by flow">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M10 17.5h4"/></svg>
         <span>Tidy</span>
+      </button>
+      <button class="icon-btn wide" id="btn-undo-layout" title="Undo last tidy (Ctrl/Cmd+Z)" aria-label="Undo last tidy" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+        <span>Undo layout</span>
       </button>
       <button class="btn ghost" id="btn-validate" title="Check the graph">Validate</button>
       <button class="btn ghost" id="btn-copilot" title="Ask the graph copilot (proposes tool calls before applying)">
@@ -120,6 +124,10 @@
   </aside>
 
   <section class="stage">
+    <div class="overview-banner" id="overview-banner" hidden>
+      <span>Viewing department overview: <b class="overview-label"></b> &mdash; a generated roster layout, not your working graph.</span>
+      <button type="button" class="btn tiny" id="overview-back">Back to my graph</button>
+    </div>
     <div class="canvas" id="canvas">
       <div class="world" id="world">
         <svg class="edges" id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -327,27 +335,27 @@
 <script src="src/core/util.js?v=2"></script>
 <script src="src/core/http.js?v=2"></script>
 <script src="src/core/dom.js?v=5"></script>
-<script src="src/core/store.js?v=2"></script>
+<script src="src/core/store.js?v=3"></script>
 <script src="src/domain/schema.js?v=2"></script>
-<script src="src/domain/vocabulary.js?v=2"></script>
-<script src="src/domain/models.js?v=2"></script>
-<script src="src/domain/graph.js?v=2"></script>
-<script src="src/domain/exporter.js?v=2"></script>
-<script src="src/domain/validate.js?v=2"></script>
+<script src="src/domain/vocabulary.js?v=3"></script>
+<script src="src/domain/models.js?v=3"></script>
+<script src="src/domain/graph.js?v=4"></script>
+<script src="src/domain/exporter.js?v=3"></script>
+<script src="src/domain/validate.js?v=3"></script>
 <script src="src/domain/layout.js?v=2"></script>
-<script src="src/domain/departments.js?v=3"></script>
-<script src="src/domain/mutations.js?v=2"></script>
+<script src="src/domain/departments.js?v=4"></script>
+<script src="src/domain/mutations.js?v=3"></script>
 <script src="src/engine/decider.js?v=2"></script>
-<script src="src/engine/mock.js?v=4"></script>
+<script src="src/engine/mock.js?v=5"></script>
 <script src="src/engine/trace.js?v=6"></script>
 <script src="src/engine/run.js?v=6"></script>
-<script src="src/ui/icons.js?v=2"></script>
-<script src="src/ui/canvas.js?v=3"></script>
+<script src="src/ui/icons.js?v=3"></script>
+<script src="src/ui/canvas.js?v=4"></script>
 <script src="src/ui/render.js?v=2"></script>
 <script src="src/ui/view.js?v=2"></script>
-<script src="src/ui/inspector.js?v=3"></script>
-<script src="src/ui/drag.js?v=2"></script>
-<script src="src/ui/palette.js?v=2"></script>
+<script src="src/ui/inspector.js?v=4"></script>
+<script src="src/ui/drag.js?v=3"></script>
+<script src="src/ui/palette.js?v=3"></script>
 <script src="src/ui/console.js?v=5"></script>
 <script src="src/ui/chat.js?v=5"></script>
 <script src="src/ui/review.js?v=2"></script>
@@ -355,17 +363,17 @@
 <script src="src/ui/export-modal.js?v=2"></script>
 <script src="src/ui/overlay.js?v=2"></script>
 <script src="src/ui/chrome.js?v=2"></script>
-<script src="src/features/served-graph.js?v=1"></script>
-<script src="src/features/resources.js?v=6"></script>
-<script src="src/features/departments.js?v=4"></script>
-<script src="src/features/templates.js?v=3"></script>
-<script src="src/features/library.js?v=4"></script>
+<script src="src/features/served-graph.js?v=2"></script>
+<script src="src/features/resources.js?v=8"></script>
+<script src="src/features/departments.js?v=5"></script>
+<script src="src/features/templates.js?v=4"></script>
+<script src="src/features/library.js?v=5"></script>
 <script src="src/features/trails.js?v=3"></script>
 <script src="src/features/copilot/tools.js?v=2"></script>
-<script src="src/features/copilot/planner-rules.js?v=2"></script>
-<script src="src/features/copilot/prompt.js?v=2"></script>
+<script src="src/features/copilot/planner-rules.js?v=3"></script>
+<script src="src/features/copilot/prompt.js?v=3"></script>
 <script src="src/features/copilot/planner-model.js?v=2"></script>
 <script src="src/features/copilot/drawer.js?v=3"></script>
-<script src="src/main.js?v=5"></script>
+<script src="src/main.js?v=6"></script>
 </body>
 </html>

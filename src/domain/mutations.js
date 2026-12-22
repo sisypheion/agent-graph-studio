@@ -40,31 +40,33 @@
     return addNodeWith(type, x, y);
   }
 
-  /* Bind a library definition onto an EXISTING agent node (the studio's
-     swap path for imported graphs): the node keeps its id, position, title
-     and edges; agentId + the per-instance override fields attach, and the
-     node's own model stays unless it had none (def.model fills the gap).
-     The runtime splices the def on the node's next execution. */
-  function bindAgentDef(nodeId, agentId) {
+  /* Drop an agent definition onto an existing LLM node: the definition's
+     values are copied in (system prompt, model, tools, skills, iteration
+     cap), so the node keeps its id, title, position and edges. */
+  function applyAgentDef(nodeId, agentId) {
     const def = fx.agentComponentById(agentId);
     if (!def) return fx.toast(`Agent component "${agentId}" is not loaded`, true);
     if (def.parsed === false) return fx.toast('That agent definition could not be parsed', true);
     const node = state.nodes.find(n => n.id === nodeId);
-    if (!node) return fx.toast('That node is gone', true);
+    if (!node || node.type !== 'llm') return fx.toast('Drop the agent definition on an LLM node', true);
     const prior = node.config.agentId;
     node.config.agentId = def.id;
-    if (!node.config.roleOverride) node.config.roleOverride = '';
-    if (!node.config.systemOverride) node.config.systemOverride = '';
-    if (!node.config.model && def.model) node.config.model = def.model;
-    if (prior && prior !== def.id) {
-      fx.log(`Rebound "${node.config.title}" from agent "${prior}" to "${def.id}"`, 'ok');
-    } else {
-      fx.log(`Bound agent "${def.id}" to "${node.config.title}"`, 'ok');
+    if (def.system) {
+      node.config.system = def.system;
+      node.config.systemSource = 'inline';
     }
-    fx.toast(`Referenced agent: ${def.name || def.id}`);
+    if (def.model) node.config.model = def.model;
+    if (Array.isArray(def.tools)) node.config.tools = def.tools.slice();
+    if (Array.isArray(def.skills)) node.config.skills = def.skills.slice();
+    if (def.maxIterations != null) node.config.maxIterations = def.maxIterations;
+    if (prior && prior !== def.id) {
+      fx.log(`Replaced definition "${prior}" with "${def.id}" on "${node.config.title}"`, 'ok');
+    } else {
+      fx.log(`Applied agent definition "${def.id}" to "${node.config.title}"`, 'ok');
+    }
+    fx.toast(`Seeded from ${def.name || def.id}`);
     fx.saveState();
-    fx.renderInspector();
-    fx.renderEdges();
+    fx.renderAll();
     return node;
   }
 
@@ -79,7 +81,7 @@
     const isResource = kind === 'resource';
     state.edges.push({
       id: uid('e'), from: fromId, to: toId, fromPort: fromPort || null, kind: isResource ? 'resource' : 'flow',
-      label: isResource ? (to.type === 'memory' ? 'checkpoint' : 'binding') : undefined,
+      label: isResource ? (to.type === 'memory' ? 'checkpoint' : from.type === 'tool' && to.type === 'llm' ? 'tools' : 'binding') : undefined,
     });
     fx.renderEdges();
     fx.saveStateSoon();
@@ -167,7 +169,7 @@
     configure,
     addNodeWith,
     addNode,
-    bindAgentDef,
+    applyAgentDef,
     addEdge,
     bindTemplate,
     unbindTemplate,

@@ -25,6 +25,9 @@
   };
 
   let saveTimer = 0;
+  /* While a department overview is on the canvas, autosave is paused so the
+     generated roster layout never overwrites the working graph's autosave. */
+  let autosavePaused = false;
 
   function snapshotState() {
     return {
@@ -42,9 +45,14 @@
   }
 
   function saveState() {
+    if (autosavePaused) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshotState()));
     } catch { /* file:// or private mode: autosave is best-effort */ }
+  }
+
+  function setAutosavePaused(paused) {
+    autosavePaused = !!paused;
   }
 
   function loadSaved() {
@@ -57,5 +65,5 @@
     }
   }
 
-  AGS.core.store = { STORAGE_KEY, state, snapshotState, saveState, saveStateSoon, loadSaved };
+  AGS.core.store = { STORAGE_KEY, state, snapshotState, saveState, saveStateSoon, setAutosavePaused, loadSaved };
 })(globalThis.AGS = globalThis.AGS || {});

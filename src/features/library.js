@@ -13,7 +13,7 @@
 
   let fx = {
     applyGraph() {},
-    refreshSubgraphs() {},
+    refreshDesigns() {},
   };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
 
@@ -56,7 +56,7 @@
     }
     libraryWrite(entries);
     renderLibrary();
-    fx.refreshSubgraphs();
+    fx.refreshDesigns();
   }
 
   function openLibraryGraph(id) {
@@ -93,7 +93,7 @@
     libraryWrite(libraryAll().filter((e) => e.id !== id));
     consoleUi.log(`Library deleted: "${entry.name}"`, 'info');
     renderLibrary();
-    fx.refreshSubgraphs();
+    fx.refreshDesigns();
   }
 
   function libraryAge(ts) {

@@ -372,6 +372,16 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
 
+    def end_headers(self):
+        # Static assets (index.html, src/*.js) must never be served from the
+        # browser cache: this is a local editor whose files change in place,
+        # and a stale script renders against a fresh vocabulary (cards for
+        # removed node types showed as "undefined"). API routes already set
+        # no-store explicitly; add it here only when they have not.
+        if not any(h.lower().startswith(b"cache-control") for h in self._headers_buffer):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)

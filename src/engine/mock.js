@@ -38,18 +38,14 @@
           const text = /revise|rewrite/i.test(input) ? chatReply('revise') : chatReply(input);
           return { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 214, output_tokens: 64, mock: true } };
         }
-        const text = `Model output for: ${input.slice(0, 80)}`;
-        return { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 96, output_tokens: 24, mock: true } };
-      }
-      case 'agent': {
-        const tool = (node.config.tools || [])[0] || 'web_search';
-        const text = chatReply(input);
-        const out = {
-          messages: [{ role: 'assistant', content: text }],
-          tool_calls: [{ name: tool, args: { query: input.slice(0, 60) } }],
-          steps: 2,
-          text,
-        };
+        const attached = AGS.domain.graph.llmHasAttachments(node);
+        const text = attached ? chatReply(input) : `Model output for: ${input.slice(0, 80)}`;
+        const out = { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 96, output_tokens: 24, mock: true } };
+        if (attached) {
+          const tool = (node.config.tools || [])[0] || 'web_search';
+          out.tool_calls = [{ name: tool, args: { query: input.slice(0, 60) } }];
+          out.steps = Math.min(2, Math.max(1, node.config.maxIterations || 1));
+        }
         if (node.config.agentId) out.agent_definition = node.config.agentId;
         return out;
       }
@@ -98,8 +94,6 @@
       }
       case 'memory':
         return { checkpoint: `thread=${node.config.threadId}`, step: 3 };
-      case 'subgraph':
-        return { subgraph: node.config.graph, status: 'ok', outputKey: node.config.outputKey };
       case 'end':
         return { final: 'delivered', output: node.config.output };
       default:

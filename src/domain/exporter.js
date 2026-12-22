@@ -103,7 +103,7 @@
     lines.push('# ' + '-'.repeat(20) + ' nodes ' + '-'.repeat(20));
 
     for (const n of nodes) {
-      if (['router', 'memory', 'subgraph', 'tool'].includes(n.type)) continue;
+      if (['router', 'memory', 'tool'].includes(n.type)) continue;
       const c = n.config;
       const fname = fn.get(n.id);
       lines.push('');
@@ -111,7 +111,19 @@
       lines.push(`    # ${NODE_TYPES[n.type].label}: ${c.title}`);
       if (n.type === 'llm') {
         lines.push(`    # model=${c.model} temperature=${c.temperature} max_tokens=${c.maxTokens}`);
-        String(c.system || '').split('\n').forEach((l) => lines.push(`    # system: ${l}`));
+        lines.push(`    # input: ${c.inputSource === 'file' ? 'file ' + (c.inputFile || '<unnamed>') : c.inputSource || 'state'}`);
+        if (c.systemSource === 'file') {
+          lines.push(`    # system prompt from file: ${c.systemFile || '<unnamed>'}`);
+        } else {
+          String(c.system || '').split('\n').forEach((l) => lines.push(`    # system: ${l}`));
+        }
+        if (c.agentId) lines.push(`    # agent definition: components/agents/${c.agentId}.json (values copied at seed time; edits are local)`);
+        const tools = [...(c.tools || [])];
+        AGS.domain.graph.toolBindingsFor(n.id).forEach((e) => {
+          const src = nodes.find((x) => x.id === e.from);
+          if (src) tools.push(`tool node "${src.config.title}" (${src.config.tool})`);
+        });
+        lines.push(`    # tools: ${tools.join(', ') || 'none'} mcp: ${(c.mcp || []).join(', ') || 'none'} skills: ${(c.skills || []).join(', ') || 'none'} max_iterations=${c.maxIterations || 1}`);
       } else if (n.type === 'decider') {
         lines.push(`    # model=${c.model} (Ollama System One, POST /v1/systemone)`);
         lines.push(`    # question: ${c.question}`);
@@ -122,14 +134,6 @@
         }
         lines.push('    # validate: answers[writes[0]].choice must be one of the labels (case-insensitive)');
         lines.push('    # and confidence a finite number; on parse failure write error=... and route to the else branch.');
-      } else if (n.type === 'agent') {
-        lines.push(`    # model=${c.model} tools=${(c.tools || []).join(', ') || 'none'} max_iterations=${c.maxIterations}`);
-        if (c.agentId) {
-          lines.push(`    # agent definition: components/agents/${c.agentId}.json`);
-          if (c.roleOverride) lines.push(`    # override role: ${c.roleOverride}`);
-          const sysOverride = String(c.systemOverride || '');
-          if (sysOverride) sysOverride.split('\n').forEach((l) => lines.push(`    # override system: ${l}`));
-        }
       } else if (n.type === 'file') {
         lines.push(`    # path=${c.path}`);
         const bound = AGS.domain.graph.templateBindingsFor(n.id).map((e) => e.from);
@@ -178,12 +182,6 @@
     lines.push('builder = StateGraph(AgentState)');
     for (const n of nodes) {
       if (n.type === 'memory' || n.type === 'tool') continue;
-      if (n.type === 'subgraph') {
-        const g = ident(n.config.graph || 'subgraph', 'subgraph');
-        lines.push(`# import the compiled subgraph yourself: from your_module import ${g}`);
-        lines.push(`builder.add_node(${JSON.stringify(fn.get(n.id))}, ${g})`);
-        continue;
-      }
       if (n.type === 'router' && merged.has(n.id)) continue;
       if (n.type === 'router') {
         lines.push(`builder.add_node(${JSON.stringify(fn.get(n.id))}, lambda state: {})  # router pass-through`);

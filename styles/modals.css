@@ -116,6 +116,14 @@
   padding: 1px 7px;
 }
 .dept-note { font-size: 10.5px; color: var(--muted-2); }
+.dept-view { margin-left: auto; }
+.overview-banner {
+  display: flex; align-items: center; gap: 12px;
+  padding: 7px 12px; font-size: 12px; color: var(--text);
+  background: var(--panel-2); border-bottom: 1px solid var(--border-2);
+}
+.overview-banner[hidden] { display: none; }
+.overview-banner .btn { margin-left: auto; flex: none; }
 .dept-list { display: flex; flex-direction: column; gap: 8px; }
 .dept-agent { align-items: flex-start; }
 .dept-agent:hover { border-color: var(--border-2); }

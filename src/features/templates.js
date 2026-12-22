@@ -20,15 +20,15 @@
       {
         id: 'support-triage',
         title: 'Support triage',
-        desc: 'Classifier routes to a billing or technical agent, drafts a reply, and pauses for human review.',
+        desc: 'Classifier routes to a billing or technical LLM, drafts a reply, and pauses for human review.',
         meta: '10 nodes · router · human · checkpointer',
         graph: seedGraph,
       },
       {
         id: 'research-brief',
         title: 'Research brief',
-        desc: 'A decision model picks quick synthesis or a deep search agent, then the brief is written and checkpointed.',
-        meta: '9 nodes · decision model · agent + tool · checkpointer',
+        desc: 'A decision model picks quick synthesis or a deep search LLM, then the brief is written and checkpointed.',
+        meta: '9 nodes · decision model · LLM + tool · checkpointer',
         graph: () => {
           const nodes = [
             mkNode('start', 40, 320, 'r_start', { title: 'Start', inputs: 'messages' }),
@@ -50,7 +50,7 @@
                 { id: 'r_deep', label: 'deep', expr: "depth == 'deep'" },
               ],
             }),
-            mkNode('agent', 1100, 160, 'search_agent', { title: 'Search agent', tools: ['web_search', 'http_request'], maxIterations: 6, writes: ['messages', 'research'] }),
+            mkNode('llm', 1100, 160, 'search_agent', { title: 'Search agent', tools: ['web_search', 'http_request'], maxIterations: 6, writes: ['messages', 'research'] }),
             mkNode('tool', 840, 560, 'r_search', { title: 'Web search', tool: 'web_search', timeout: 30, writes: ['tool_result'] }),
             mkNode('llm', 1380, 320, 'synth', { title: 'Synthesize brief', temperature: 0.3, maxTokens: 1200, writes: ['messages'] }),
             mkNode('memory', 1380, 560, 'r_mem', { title: 'Memory saver', backend: 'memory', threadId: 'thread_id' }),
@@ -64,7 +64,7 @@
             { id: 're5', from: 'r_router', to: 'search_agent', fromPort: 'r_deep', kind: 'flow' },
             { id: 're6', from: 'search_agent', to: 'synth', fromPort: null, kind: 'flow' },
             { id: 're7', from: 'synth', to: 'r_end', fromPort: null, kind: 'flow' },
-            { id: 're8', from: 'r_search', to: 'search_agent', fromPort: null, kind: 'resource', label: 'tool' },
+            { id: 're8', from: 'r_search', to: 'search_agent', fromPort: null, kind: 'resource', label: 'tools' },
             { id: 're9', from: 'synth', to: 'r_mem', fromPort: null, kind: 'resource', label: 'checkpoint' },
           ];
           return {
@@ -88,7 +88,7 @@
         graph: () => {
           const nodes = [
             mkNode('start', 40, 320, 'a_start', { title: 'Start', inputs: 'messages' }),
-            mkNode('agent', 280, 320, 'a_agent', { title: 'Draft agent', tools: ['web_search'], maxIterations: 6, writes: ['messages'] }),
+            mkNode('llm', 280, 320, 'a_agent', { title: 'Draft agent', tools: ['web_search'], maxIterations: 6, writes: ['messages'] }),
             mkNode('human', 540, 320, 'a_review', { title: 'Reviewer', prompt: 'Approve the draft or send it back for revision.', actions: ['approve', 'revise'], writes: ['review_notes'] }),
             mkNode('router', 800, 320, 'a_router', {
               title: 'Decision',
@@ -121,7 +121,7 @@
         id: 'health-triage',
         title: 'Health triage',
         desc: 'Intakes a health question, a decision model sorts urgency, urgent cases go to a clinician, sources are researched, a plain-language answer is drafted and paused for review. Model nodes point at medgemma2:26b, the decider at nimble.',
-        meta: '12 nodes · decision model · router · agent + tool · human interrupts · checkpointer',
+        meta: '12 nodes · decision model · router · LLM + tool · human interrupts · checkpointer',
         graph: () => {
           const nodes = [
             mkNode('start', 40, 340, 'h_start', { title: 'Start', inputs: 'messages' }),
@@ -154,7 +154,7 @@
               prompt: 'Red-flag triage: summarize the intake for a clinician and stop here.',
               actions: ['acknowledge'],
             }),
-            mkNode('agent', 1100, 340, 'h_research', {
+            mkNode('llm', 1100, 340, 'h_research', {
               title: 'Research assistant', model: 'medgemma2:26b', tools: ['web_search'],
               maxIterations: 6, writes: ['messages', 'research'],
             }),
@@ -186,7 +186,7 @@
             { id: 'he4', from: 'h_router', to: 'h_handoff', fromPort: 'hr_urgent', kind: 'flow' },
             { id: 'he5', from: 'h_router', to: 'h_research', fromPort: 'hr_lookup', kind: 'flow' },
             { id: 'he6', from: 'h_router', to: 'h_draft', fromPort: 'hr_general', kind: 'flow' },
-            { id: 'he7', from: 'h_web', to: 'h_research', fromPort: null, kind: 'resource', label: 'tool' },
+            { id: 'he7', from: 'h_web', to: 'h_research', fromPort: null, kind: 'resource', label: 'tools' },
             { id: 'he8', from: 'h_research', to: 'h_draft', fromPort: null, kind: 'flow' },
             { id: 'he9', from: 'h_draft', to: 'h_log', fromPort: null, kind: 'resource', label: 'checkpoint' },
             { id: 'he10', from: 'h_draft', to: 'h_review', fromPort: null, kind: 'flow' },

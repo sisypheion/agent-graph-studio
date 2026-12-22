@@ -105,8 +105,11 @@
       if (!['end', 'memory'].includes(n.type) && n.type !== 'tool' && !flow.some((e) => e.from === n.id)) {
         issues.push({ level: 'warn', text: `"${n.config.title}" has no outgoing flow edge` });
       }
-      if (n.type === 'subgraph' && !String(n.config.graph || '').trim()) {
-        issues.push({ level: 'warn', text: `Subgraph "${n.config.title}": no graph variable named` });
+      if (n.type === 'llm' && n.config.inputSource === 'file' && !String(n.config.inputFile || '').trim()) {
+        issues.push({ level: 'warn', text: `LLM "${n.config.title}": input is from a file but none is named` });
+      }
+      if (n.type === 'llm' && n.config.systemSource === 'file' && !String(n.config.systemFile || '').trim()) {
+        issues.push({ level: 'warn', text: `LLM "${n.config.title}": system prompt is from a file but none is named` });
       }
       if (n.type === 'decider' && !(n.config.labels || []).filter(Boolean).length) {
         issues.push({ level: 'warn', text: `Decider "${n.config.title}": no labels to rank` });
@@ -116,9 +119,9 @@
           issues.push({ level: 'warn', text: `"${n.config.title}" writes "${key}", which is not declared in the state schema` });
         }
       }
-      if ((n.type === 'llm' || n.type === 'agent' || n.type === 'decider') && models.modelsReady()) {
+      if ((n.type === 'llm' || n.type === 'decider') && models.modelsReady()) {
         const m = models.localModels().find((x) => x.name === n.config.model);
-        const needed = n.type === 'agent' ? ['completion', 'tools'] : n.type === 'decider' ? ['decision'] : ['completion'];
+        const needed = n.type === 'decider' ? ['decision'] : n.type === 'llm' && AGS.domain.graph.llmHasAttachments(n) ? ['completion', 'tools'] : ['completion'];
         if (!m) {
           issues.push({ level: 'warn', text: `"${n.config.title}" pins model "${n.config.model}", which is not installed locally` });
         } else {

@@ -6,7 +6,7 @@
   const { state, STORAGE_KEY, saveStateSoon } = AGS.core.store;
   const { seedGraph, normalizeGraph, graphJson } = AGS.domain.graph;
   const { validateGraph } = AGS.domain.validate;
-  const { tidy } = AGS.domain.layout;
+  const { tidy, undoTidy, canUndo } = AGS.domain.layout;
   const { deleteSelection, duplicateNode } = AGS.domain.mutations;
   const { runGraph } = AGS.engine.run;
   const { setSelection } = AGS.ui.inspector;
@@ -32,7 +32,12 @@
 
     document.getElementById('btn-state').addEventListener('click', () => setSelection('state', null));
     document.getElementById('btn-validate').addEventListener('click', validateGraph);
-    document.getElementById('btn-tidy').addEventListener('click', tidy);
+    const refreshUndo = () => {
+      const btn = document.getElementById('btn-undo-layout');
+      if (btn) btn.hidden = !canUndo();
+    };
+    document.getElementById('btn-tidy').addEventListener('click', () => { tidy(); refreshUndo(); });
+    document.getElementById('btn-undo-layout').addEventListener('click', () => { undoTidy(); refreshUndo(); });
     document.getElementById('btn-run').addEventListener('click', runGraph);
     document.getElementById('btn-reset').addEventListener('click', () => {
       if (!confirm('Reset to the demo graph? This clears your local autosave.')) return;
@@ -86,6 +91,10 @@
         return;
       }
       if (typing) return;
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
+        if (canUndo()) { ev.preventDefault(); undoTidy(); refreshUndo(); }
+        return;
+      }
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
         ev.preventDefault();
         fx.openCopilot();

@@ -18,7 +18,7 @@
       return LOCAL_MODELS.filter((m) => hasCap(m, 'decision')).map((m) => m.name);
     }
     return LOCAL_MODELS
-      .filter((m) => hasCap(m, 'completion') && (type !== 'agent' || hasCap(m, 'tools')))
+      .filter((m) => hasCap(m, 'completion'))
       .map((m) => m.name);
   }
 
@@ -34,7 +34,7 @@
   }
 
   function migrateNodeModel(type, config, remaps) {
-    if (type !== 'llm' && type !== 'agent') return;
+    if (type !== 'llm') return;
     if (!LOCAL_MODELS_READY || localModelOk(config.model, type)) return;
     const next = defaultLocalModel(type);
     /* Mapping a name onto itself changes nothing; leave it and let the

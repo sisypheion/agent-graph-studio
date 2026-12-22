@@ -24,8 +24,8 @@ is the planned follow-up.
 ## What you can do
 
 - **Compose** — drag node types from the palette onto the canvas (LLM, Decider,
-  Agent, Tool, Router, Human, Memory, Subgraph), drag between ports
-  to connect flow, shift-drag to add a resource binding (tool to agent, memory to
+  Tool, Router, Human, Memory, File), drag between ports
+  to connect flow, shift-drag to add a resource binding (tool to LLM, memory to
   writer), `Esc` to cancel a connect drag. Edges are interactive: click to select
   (hover highlights the curve), then Delete, the inspector's "Delete connection"
   or a double-click removes it. Nodes can be moved, duplicated (`Cmd/Ctrl+D`),
@@ -33,10 +33,14 @@ is the planned follow-up.
 - **Declare state** — the State panel edits the shared schema: channel name, type and
   reducer (`add_messages`, `operator.add`, or last-write-wins). Nodes list the
   channels they write; Validate flags writes to undeclared channels.
-- **Configure** — the inspector edits model, prompt, tools, temperature, max tokens,
-  decider question and labels, router branches, human actions, memory backend and
-  subgraph target. The model list is what is actually installed locally (see
-  "Node models" below).
+- **Configure** — the inspector edits model, prompt (inline or from a file), input
+  source (state, chat, or file), tool / MCP / skill attachments, temperature,
+  max tokens, decider question and labels, router branches, human actions and
+  memory backend. The model list is what is actually installed locally (see
+  "Node models" below). Dragging an agent definition from the Agents palette
+  onto the canvas seeds an LLM node from it (system prompt, model, tools, skills,
+  iteration cap); dropping one onto an existing LLM node applies the definition
+  to that node.
 - **Test in isolation** — the play button on a node card runs only that node and
   shows its mock output in the inspector.
 - **Run** — walks the graph with animated node states. Routers fed by a Decider node
@@ -87,9 +91,9 @@ is the planned follow-up.
   outputs, which stay in the autosave's step history only.
 - **Designs** — saved snapshots and the served finance graphs (`GET
   /components/subgraphs`; one design loads from `GET /components/subgraphs/<name>`)
-  appear together in the palette's Designs group. Double-click a card or press its
-  Open button to load that design onto the canvas for editing; dragging a card
-  onto the canvas still adds it as a subgraph node. When a served finance design
+  appear together in the palette's Designs group. Press a card's Open button to
+  load that design onto the canvas for editing (designs are opened, never
+  dropped as nodes). When a served finance design
   is open, the top bar shows **Save back**, which confirms and overwrites that
   design's `*.graph.json` file atomically through
   `POST /components/subgraphs/<name>` (listed designs only; unknown or traversal
@@ -136,7 +140,7 @@ shows them as a proposal: nothing is written to the graph until you press Apply.
 
 Every node type carries a one-line purpose in its definition, shown under the
 inspector header whenever a node is selected - why the component exists and when to
-prefer a sibling instead (LLM vs Agent, flow node vs resource-bound tool).
+prefer a sibling instead (a plain LLM call vs one with tools attached, flow node vs resource-bound tool).
 
 Every proposal is **dry-run first**: the plan is executed against the live graph
 (the same two calls Apply would run), the graph is restored, and the card shows what
@@ -210,13 +214,17 @@ load unless explicitly requested.
 
 ## Node models
 
-The model field on LLM, Agent and Decider nodes lists what this machine can actually
+The model field on LLM and Decider nodes lists what this machine can actually
 serve: `serve.py` asks the local Ollama daemon for every non-cloud tag that advertises
 `completion` or `decision` and returns each tag's capability list. LLM nodes may pick any
-chat-capable tag; Agent nodes are narrowed to tags that also advertise `tools`;
-Decider nodes are narrowed to tags advertising the `decision` capability (System One,
-e.g. `nimble`).
+chat-capable tag; Decider nodes are narrowed to tags advertising the `decision` capability (System One,
+e.g. `nimble`). An LLM node with tools, MCP services or skills attached needs a
+model that also advertises `tools` (Validate flags the gap).
 New nodes default to `qwen3.5:9b-mlx` when installed, else the first eligible tag.
+
+Imported graphs from before the LLM-only redesign are migrated on load: legacy
+`agent` nodes become `llm` nodes (model, tools and iteration cap kept), and
+legacy `subgraph` nodes are dropped along with their edges.
 
 A saved autosave or an uploaded JSON carrying a model this machine does not have
 is remapped once, to the default for that node type, and the console names each
@@ -231,8 +239,8 @@ a bridge outage still resolve against the last known catalog (labelled "cached")
 without any cache, the field keeps its value and a note points at serve.py. A
 bridge-down response is a 502, never a 200 with an empty catalog.
 **Validate** flags a node whose model is not installed locally, and one that a
-node of its type cannot serve (e.g. an Agent node on a model without tools, a
-Decider node on a model without the `decision` capability), and a Decider with
+node of its type cannot serve (e.g. an LLM node with tools attached on a model
+without tools, a Decider node on a model without the `decision` capability), and a Decider with
 no labels to rank. A cycle closed by a conditional router branch (LangGraph's
 loop-back pattern, e.g. send a draft back after review) is a warning; a cycle
 over unconditional flow edges is an error.
@@ -309,13 +317,11 @@ ambiguity rather than picking one.
 | Studio node | Generated as |
 |---|---|
 | Start / End | `START` edge, terminal function returning `{}` |
-| LLM | a node function with model, prompt and token settings in comments |
-| Agent | a node function with tool names and an iteration limit |
-| Tool | a resource bound to an agent; not a separate graph node |
+| LLM | a node function with model, prompt source, input source and tool / MCP / skill attachments in comments |
+| Tool | a resource bound to an LLM; not a separate graph node |
 | Router | `add_conditional_edges` with a `route_*` function and a branch map |
 | Human | a node plus `interrupt_before=[...]` on `compile` |
 | Memory | `MemorySaver` checkpointer on `compile` (backend and thread id in comments) |
-| Subgraph | `builder.add_node("name", other_compiled_graph)` |
 
 Node bodies raise `NotImplementedError` on purpose and carry a comment naming the
 state keys they are expected to update. The generated class is a `TypedDict` built

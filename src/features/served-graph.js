@@ -7,7 +7,7 @@
   const { graphJson } = AGS.domain.graph;
   const consoleUi = AGS.ui.console;
 
-  let fx = { refreshSubgraphs() {} };
+  let fx = { refreshDesigns() {} };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
 
   let servedTarget = null; // name of the served finance design currently open, if any
@@ -58,7 +58,7 @@
       if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
       const savedName = String((data && data.name) || graph.name || target);
       setTarget(savedName);
-      fx.refreshSubgraphs();
+      fx.refreshDesigns();
       consoleUi.log(`Saved "${graph.name}" back to served finance graph "${savedName}"`, 'ok');
       consoleUi.toast(`Saved ${graph.name} back to finance`);
     } catch (err) {

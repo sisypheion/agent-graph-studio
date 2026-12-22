@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadStudio, sourceFilesForLayers } from './load-studio.mjs';
+
+const AGS = loadStudio(sourceFilesForLayers(['core', 'domain']));
+const { groupAgentsByDepartment, departmentSlug, departmentLabel, departmentOverviewGraph } = AGS.domain.departments;
+
+test('departmentOverviewGraph lays out one seeded LLM per readable agent between Start and End', () => {
+  const group = {
+    id: 'research', label: 'Research', unassigned: false,
+    agents: [
+      { id: 'quant', name: 'Quant', model: 'qwen3.5:9b-mlx', tools: ['python', 'sql_query'], maxIterations: 8, system: 'verify' },
+      { id: 'bad', parsed: false, error: 'bad json' },
+      { id: 'critic', name: 'Critic', model: 'qwen3.8:27b-mxfp8', tools: ['sql_query'], maxIterations: 6, system: 'grade' },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  assert.equal(graph.name, 'Department overview — Research');
+  assert.deepEqual(graph.nodes.map((n) => [n.id, n.type]), [
+    ['dept-start', 'start'],
+    ['dept-quant', 'llm'],
+    ['dept-critic', 'llm'],
+    ['dept-end', 'end'],
+  ]);
+  assert.equal(graph.nodes[1].config.agentId, 'quant');
+  assert.equal(graph.nodes[1].config.title, 'Quant');
+  assert.equal(graph.nodes[1].config.system, 'verify');
+  assert.equal(graph.nodes[1].config.model, 'qwen3.5:9b-mlx');
+  assert.deepEqual(graph.nodes[1].config.tools, ['python', 'sql_query']);
+  assert.equal(graph.nodes[1].config.maxIterations, 8);
+  assert.equal(graph.nodes[1].config.systemSource, 'inline');
+  assert.deepEqual(
+    graph.edges.map((e) => [e.from, e.to, e.kind]),
+    [
+      ['dept-start', 'dept-quant', 'flow'],
+      ['dept-quant', 'dept-end', 'flow'],
+      ['dept-start', 'dept-critic', 'flow'],
+      ['dept-critic', 'dept-end', 'flow'],
+    ],
+  );
+  assert.equal(new Set(graph.nodes.map((n) => `${n.x},${n.y}`)).size, 4, 'every node gets its own grid spot');
+});
+
+test('departmentOverviewGraph wraps to a second row past three agents and is deterministic', () => {
+  const agents = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id.toUpperCase() }));
+  const group = { id: 'x', label: 'X', unassigned: false, agents };
+  const first = departmentOverviewGraph(group);
+  const second = departmentOverviewGraph(group);
+  assert.deepEqual(first, second);
+  const positions = first.nodes.filter((n) => n.type === 'llm').map((n) => [n.x, n.y]);
+  assert.deepEqual(positions, [[360, 40], [740, 40], [1120, 40], [360, 260], [740, 260]]);
+});
+
+test('departmentOverviewGraph returns null when nothing is readable', () => {
+  assert.equal(departmentOverviewGraph(null), null);
+  assert.equal(departmentOverviewGraph({ id: 'x', label: 'X', agents: [] }), null);
+  assert.equal(departmentOverviewGraph({ id: 'x', label: 'X', agents: [{ id: 'bad', parsed: false }] }), null);
+});
+
+test('department slugs normalize case, spacing and punctuation', () => {
+  assert.equal(departmentSlug(' Research '), 'research');
+  assert.equal(departmentSlug('Policy-Watch'), 'policy-watch');
+  assert.equal(departmentSlug('  '), '');
+  assert.equal(departmentSlug('research ops'), 'research-ops');
+  assert.equal(departmentSlug(null), '');
+  assert.equal(departmentSlug(42), '');
+  assert.equal(departmentLabel('policy-watch'), 'Policy Watch');
+  assert.equal(departmentLabel(''), 'Unassigned');
+});
+
+test('groupAgentsByDepartment sorts named departments and puts unassigned last', () => {
+  const agents = [
+    { id: 'q', name: 'Quant', department: 'research' },
+    { id: 'x', name: 'No dept' },
+    { id: 'a', name: 'Adversarial', department: 'general' },
+    { id: 'c', name: 'Critic', department: 'Research' },
+    { id: 'bad', parsed: false, error: 'bad json' },
+  ];
+  const groups = groupAgentsByDepartment(agents);
+  assert.deepEqual(
+    groups.map((g) => [g.id, g.label, g.unassigned, g.agents.map((a) => a.id)]),
+    [
+      ['general', 'General', false, ['a']],
+      ['research', 'Research', false, ['q', 'c']],
+      ['unassigned', 'Unassigned', true, ['x', 'bad']],
+    ],
+  );
+});
+
+test('groupAgentsByDepartment treats blank departments as unassigned and handles empty input', () => {
+  assert.deepEqual(groupAgentsByDepartment([]), []);
+  assert.deepEqual(groupAgentsByDepartment(null), []);
+  const groups = groupAgentsByDepartment([
+    { id: 'a', department: '  ' },
+    { id: 'b', department: null },
+    { id: 'c', department: 42 },
+    null,
+    'not an object',
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].id, 'unassigned');
+  assert.equal(groups[0].label, 'Unassigned');
+  assert.deepEqual(groups[0].agents.map((a) => a.id), ['a', 'b', 'c']);
+});

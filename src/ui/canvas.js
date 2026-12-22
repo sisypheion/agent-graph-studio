@@ -18,14 +18,15 @@
     const c = n.config;
     switch (n.type) {
       case 'start': return `in: ${c.inputs || '\u2014'}`;
-      case 'llm': return `${c.model} \u00b7 temp ${c.temperature}`;
+      case 'llm': {
+        const attached = (c.tools || []).length + (c.mcp || []).length + (c.skills || []).length;
+        return attached ? `${c.model} \u00b7 ${attached} attachment${attached === 1 ? '' : 's'}` : `${c.model} \u00b7 temp ${c.temperature}`;
+      }
       case 'decider': return `${c.model} \u00b7 ${(c.labels || []).length} labels`;
-      case 'agent': return `${c.model} \u00b7 ${(c.tools || []).length} tool${(c.tools || []).length === 1 ? '' : 's'}`;
       case 'tool': return `${c.tool} \u00b7 ${c.timeout}s timeout`;
       case 'router': return `${(c.routes || []).length} branches`;
       case 'human': return c.prompt || 'wait for approval';
       case 'memory': return `${c.backend} \u00b7 ${c.threadId}`;
-      case 'subgraph': return `${c.graph} \u00b7 ${c.inputKey} to ${c.outputKey}`;
       case 'file': return c.path || '\u2014';
       case 'end': return `out: ${c.output || '\u2014'}`;
       default: return '';

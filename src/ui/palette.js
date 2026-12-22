@@ -14,8 +14,8 @@
 
   const PALETTE_GROUPS = [
     { title: 'Entry & exit', types: ['start', 'end'] },
-    { title: 'Models & logic', types: ['llm', 'decider', 'agent', 'tool', 'router'] },
-    { title: 'Control', types: ['human', 'memory', 'subgraph', 'file'] },
+    { title: 'Models & logic', types: ['llm', 'decider', 'tool', 'router'] },
+    { title: 'Control', types: ['human', 'memory', 'file'] },
   ];
   const extraGroups = [];
 
@@ -33,6 +33,7 @@
       <div class="palette-group-title">${esc(g.title)}</div>
       ${g.types.map((type) => {
         const def = NODE_TYPES[type];
+        if (!def || ICONS[type] == null) return ''; // stale script: never render "undefined"
         return `<div class="palette-card" draggable="true" data-type="${type}" title="Drag onto the canvas">
           <span class="palette-icon" style="--c:${def.color}">${ICONS[type]}</span>
           <span class="palette-text"><span class="palette-name">${esc(def.label)}</span><span class="palette-desc">${esc(def.desc)}</span></span>

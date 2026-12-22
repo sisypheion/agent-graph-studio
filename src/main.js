@@ -57,10 +57,39 @@ AGS.domain.validate.configure({
   deciderFeedOf,
   fx: { openConsole, log, toast },
 });
+/* Glide node positions from `from` to `to` (a Map id -> {x, y}) over
+   ~240ms, tweening the underlying state and the card transforms, then
+   hand off to the caller's finish. Reduced motion lands in one frame.
+   Edges are re-measured from the DOM each frame, so they track. */
+function animateLayout(from, to, done) {
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) { done(); return; }
+  const start = performance.now();
+  const DUR = 240;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / DUR);
+    const ease = 1 - Math.pow(1 - t, 3);
+    for (const n of state.nodes) {
+      const a = from.find((s) => s.id === n.id);
+      const b = to.get(n.id);
+      if (!a || !b) continue;
+      n.x = Math.round(a.x + (b.x - a.x) * ease);
+      n.y = Math.round(a.y + (b.y - a.y) * ease);
+      const el = document.querySelector(`.node[data-id="${n.id}"]`);
+      if (el) el.style.transform = `translate(${n.x}px, ${n.y}px)`;
+    }
+    AGS.ui.canvas.scheduleEdges();
+    if (t < 1) requestAnimationFrame(step);
+    else done();
+  };
+  requestAnimationFrame(step);
+}
+
 AGS.domain.layout.configure({
   getState: () => state,
   fx: {
     renderAll,
+    animate: animateLayout,
     scheduleFitView: () => requestAnimationFrame(fitView),
     saveStateSoon,
     log,
@@ -89,7 +118,6 @@ AGS.ui.inspector.configure({
 AGS.ui.drag.configure({
   runNodeTest,
   addAgentNode: resourcesFeat.addAgentNode,
-  addSubgraphNode: resourcesFeat.addSubgraphNode,
   toast,
 });
 AGS.ui.review.configure({ chooseReview, chooseDeciderOverride, continueRun, cancelRun });
@@ -119,8 +147,8 @@ resourcesFeat.configure({
   openLibraryGraph: libraryFeat.openLibraryGraph,
   applyGraph,
 });
-servedGraphFeat.configure({ refreshSubgraphs: resourcesFeat.loadSubgraphComponents });
-libraryFeat.configure({ applyGraph, refreshSubgraphs: resourcesFeat.refreshSubgraphSection });
+servedGraphFeat.configure({ refreshDesigns: resourcesFeat.loadDesignComponents });
+libraryFeat.configure({ applyGraph, refreshDesigns: resourcesFeat.refreshDesignSection });
 templatesFeat.configure({ applyGraph });
 AGS.ui.chrome.configure({ applyGraph, openCopilot: copilotDrawer.openCopilot });
 
@@ -204,11 +232,12 @@ async function init() {
   renderPalette();
   resourcesFeat.loadOutputTemplates();
   resourcesFeat.loadAgentComponents();
-  resourcesFeat.loadSubgraphComponents();
+  resourcesFeat.loadDesignComponents();
   copilotDrawer.bind();
   trailsFeat.bind();
   libraryFeat.bind();
   templatesFeat.bind();
+  departmentsFeat.applyGraph = applyGraph;
   departmentsFeat.bind();
   AGS.ui.chrome.bind();
   const catalog = await refreshLocalModels();
