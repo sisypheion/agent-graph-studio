@@ -111,6 +111,11 @@
       if (n.type === 'llm' && n.config.systemSource === 'file' && !String(n.config.systemFile || '').trim()) {
         issues.push({ level: 'warn', text: `LLM "${n.config.title}": system prompt is from a file but none is named` });
       }
+      for (const f of n.type === 'llm' && Array.isArray(n.config.files) ? n.config.files : []) {
+        if (!f || typeof f.path !== 'string' || !f.path.trim() || !['read', 'write', 'reference'].includes(f.purpose)) {
+          issues.push({ level: 'warn', text: `LLM "${n.config.title}": declared file ${JSON.stringify(f)} needs a path and a purpose (read, write, or reference)` });
+        }
+      }
       if (n.type === 'decider' && !(n.config.labels || []).filter(Boolean).length) {
         issues.push({ level: 'warn', text: `Decider "${n.config.title}": no labels to rank` });
       }

@@ -175,6 +175,10 @@
         <span class="field-hint">Comma-separated MCP server names whose tools this node may call.</span>`));
         parts.push(fieldWrap('Skills', `<input type="text" data-list="skills" value="${esc((c.skills || []).join(', '))}" placeholder="critique, source-registry">
         <span class="field-hint">Comma-separated skill ids the node may load; copied from the agent definition when seeded.</span>`));
+        if (Array.isArray(c.files) && c.files.length) {
+          parts.push(`<div class="field"><span class="field-label">Files</span>${c.files.map((f) => `<div class="tpl-bind-row"><span class="tpl-bind-id">${esc(f.path || '')}</span><span class="tpl-bind-meta">${esc(f.purpose || '')}</span></div>`).join('')}
+          <span class="field-hint">Declared by the agent definition; edit the definition to change them.</span></div>`);
+        }
         parts.push(num('maxIterations', 'Max iterations', 1));
         break;
       }

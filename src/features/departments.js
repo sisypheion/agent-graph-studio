@@ -24,20 +24,29 @@
     return document.getElementById('overview-banner');
   }
 
-  function agentMetaHtml(a) {
+  function agentMetaHtml(a, nameOf) {
+    const d = AGS.domain.graph.normalizeAgentDef(a);
     const fields = [];
     const chip = (label, value) => `<span class="meta-chip"><span class="meta-chip-label">${esc(label)}</span>${esc(value)}</span>`;
-    fields.push(chip('ID', String(a.id || 'unknown')));
-    if (a.model) fields.push(chip('Model', String(a.model)));
-    const tools = Array.isArray(a.tools) ? a.tools.filter(Boolean) : [];
-    if (tools.length) fields.push(chip('Tools', tools.join(', ')));
-    if (Number.isFinite(a.maxIterations) && a.maxIterations >= 1) {
-      fields.push(chip('Max iterations', String(a.maxIterations)));
+    fields.push(chip('ID', d.id || 'unknown'));
+    if (d.model) fields.push(chip('Model', d.model));
+    if (d.tools.length) fields.push(chip('Tools', d.tools.join(', ')));
+    if (d.skills.length) fields.push(chip('Skills', d.skills.join(', ')));
+    if (d.mcp.length) fields.push(chip('MCP', d.mcp.join(', ')));
+    if (d.memory) fields.push(chip('Memory', `${d.memory.backend}:${d.memory.threadId}`));
+    if (d.files.length) fields.push(chip('Files', String(d.files.length)));
+    if (Number.isFinite(d.maxIterations) && d.maxIterations >= 1) {
+      fields.push(chip('Max iterations', String(d.maxIterations)));
     }
+    const coord = [];
+    if (d.coordination.dispatchesTo.length) coord.push(`Dispatches to ${d.coordination.dispatchesTo.map(nameOf).join(', ')}`);
+    if (d.coordination.reportsTo) coord.push(`Reports to ${nameOf(d.coordination.reportsTo)}`);
+    if (d.coordination.advises.length) coord.push(`Advises ${d.coordination.advises.map(nameOf).join(', ')}`);
+    if (coord.length) fields.push(chip('Coordinates', coord.join(' · ')));
     return `<div class="dept-agent-meta">${fields.join('')}</div>`;
   }
 
-  function agentRowHtml(a) {
+  function agentRowHtml(a, nameOf) {
     const broken = a.parsed === false;
     const id = String(a.id || 'unknown');
     const name = broken ? id : String(a.name || id);
@@ -46,7 +55,7 @@
       ? `<span class="dept-agent-error">${esc(a.error
         ? `Unreadable agent definition \u2014 ${String(a.error)}`
         : 'Unreadable agent definition \u2014 treated as unknown')}</span>`
-      : agentMetaHtml(a);
+      : agentMetaHtml(a, nameOf);
     return `<div class="library-row dept-agent" data-dept-agent="${esc(id)}">
       <div class="library-info">
         <b class="dept-agent-name">${esc(name)}</b>
@@ -83,7 +92,7 @@
           ${group.unassigned ? '<span class="dept-note">no department declared</span>' : ''}
           <button type="button" class="btn tiny ghost dept-view" data-dept-overview="${esc(group.id)}">View overview</button>
         </div>
-        <div class="dept-list">${group.agents.map(agentRowHtml).join('')}</div>
+        <div class="dept-list">${group.agents.map((a) => agentRowHtml(a, (id) => { const peer = agents.find((p) => p && p.id === id); return peer && peer.name ? peer.name : id; })).join('')}</div>
       </section>`).join('');
   }
 

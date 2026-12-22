@@ -112,6 +112,18 @@
     };
   }
 
+  /* Right-edge anchor for a source node with no output port (Checkpointer
+     nodes bind as resources but render no ports). */
+  function nodeRightPoint(nodeId, cRect) {
+    const el = dom.nodesEl.querySelector(`.node[data-id="${nodeId}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      x: (r.right - cRect.left - state.view.x) / state.view.zoom,
+      y: (r.top + r.height / 2 - cRect.top - state.view.y) / state.view.zoom,
+    };
+  }
+
   function edgeLabel(e) {
     if (e.kind === 'resource') {
       if (isTemplateBinding(e)) return `template \u00b7 ${e.from}`;
@@ -145,7 +157,7 @@
       if (!b) continue;
       /* A template binding has no canvas source port: the curve starts a short
          stub away from the input port so the binding chip still anchors there. */
-      const a = from ? portPos(e.from, 'out', e.fromPort || null, cRect) : { x: b.x - 132, y: b.y - 54 };
+      const a = from ? (portPos(e.from, 'out', e.fromPort || null, cRect) || nodeRightPoint(e.from, cRect) || { x: b.x - 132, y: b.y - 54 }) : { x: b.x - 132, y: b.y - 54 };
       const d = curve(a, b);
       const status = state.edgeStatus[e.id];
       const selected = state.selection.kind === 'edge' && state.selection.id === e.id;

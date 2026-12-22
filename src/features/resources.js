@@ -6,7 +6,7 @@
   const { esc } = AGS.core.util;
   const { state } = AGS.core.store;
   const { NODE_TYPES } = AGS.domain.vocabulary;
-  const { addNodeWith } = AGS.domain.mutations;
+  const { addNodeWith, addEdge } = AGS.domain.mutations;
   const { templateBindingsFor, normalizeGraph } = AGS.domain.graph;
   const servedGraph = AGS.features.servedGraph;
   const ICONS = AGS.ui.icons;
@@ -31,6 +31,11 @@
     if (def.parsed === false) return consoleUi.toast('That agent definition could not be parsed', true);
     const seed = AGS.domain.graph.llmSeedFromDef(def);
     const node = addNodeWith('llm', x, y, seed);
+    const memory = AGS.domain.graph.normalizeAgentDef(def).memory;
+    if (memory) {
+      const mem = addNodeWith('memory', x - 340, y, { title: `${seed.title} memory`, backend: memory.backend, threadId: memory.threadId });
+      addEdge(mem.id, null, node.id, 'resource');
+    }
     consoleUi.log(`Seeded LLM "${seed.title}" from agent definition "${def.id}" (model ${def.model || NODE_TYPES.llm.defaults.model}, ${(seed.tools || []).join(', ') || 'no tools'})`, 'ok');
     consoleUi.toast(`Added LLM node ${seed.title}`);
     return node;
