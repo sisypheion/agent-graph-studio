@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- CSP derived 2026-12-22 from actual runtime use: all fetches are same-origin
+     relative paths (the local-serve 404s are by design and same-origin); no
+     iframes, no inline handlers, no worker/EventSource, blob: is download-only.
+     style 'unsafe-inline' covers the 11 runtime style=" attribute strings.
+     Note: a meta CSP cannot carry frame-ancestors or report-uri (header-only). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'; frame-src 'none'">
 <meta name="color-scheme" content="dark">
 <title>Agent Graph Studio — LangGraph builder</title>
 <link rel="stylesheet" href="styles/tokens.css?v=12">
@@ -339,11 +345,11 @@
 <script src="src/domain/schema.js?v=2"></script>
 <script src="src/domain/vocabulary.js?v=3"></script>
 <script src="src/domain/models.js?v=3"></script>
-<script src="src/domain/graph.js?v=5"></script>
+<script src="src/domain/graph.js?v=6"></script>
 <script src="src/domain/exporter.js?v=3"></script>
-<script src="src/domain/validate.js?v=4"></script>
+<script src="src/domain/validate.js?v=5"></script>
 <script src="src/domain/layout.js?v=2"></script>
-<script src="src/domain/departments.js?v=5"></script>
+<script src="src/domain/departments.js?v=6"></script>
 <script src="src/domain/mutations.js?v=4"></script>
 <script src="src/engine/decider.js?v=2"></script>
 <script src="src/engine/mock.js?v=5"></script>
@@ -365,7 +371,7 @@
 <script src="src/ui/chrome.js?v=2"></script>
 <script src="src/features/served-graph.js?v=2"></script>
 <script src="src/features/resources.js?v=9"></script>
-<script src="src/features/departments.js?v=6"></script>
+<script src="src/features/departments.js?v=7"></script>
 <script src="src/features/templates.js?v=4"></script>
 <script src="src/features/library.js?v=5"></script>
 <script src="src/features/trails.js?v=3"></script>
