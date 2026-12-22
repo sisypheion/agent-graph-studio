@@ -1,4 +1,4 @@
-/* Resource palette: output templates, agent components, and subgraphs. */
+/* Resource palette: output templates, agent components, and designs. */
 (function (AGS) {
   'use strict';
   AGS.features = AGS.features || {};
@@ -21,37 +21,22 @@
   };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
 
-  /* Palette drops: an agent card seeds a new agent node on an empty canvas and
-     REBINDS the node it lands on when that node is an agent (the imported-grid
-     swap path); a subgraph card always seeds a fresh node. */
+  /* Palette drops: an agent card seeds a new LLM node from the definition
+     (system prompt, model, tools, skills, iteration cap) on an empty canvas;
+     dropped onto an LLM node it applies the definition to that node instead
+     (see drag.js). The node is self-contained afterwards. */
   function addAgentNode(agentId, x, y) {
     const def = agentComponentById(agentId);
     if (!def) return consoleUi.toast(`Agent component "${agentId}" is not loaded`, true);
     if (def.parsed === false) return consoleUi.toast('That agent definition could not be parsed', true);
-    const seed = { agentId: def.id, title: String(def.name || def.id), roleOverride: '', systemOverride: '' };
-    if (def.model) seed.model = def.model;
-    if (Array.isArray(def.tools)) seed.tools = def.tools.filter(Boolean);
-    if (Number.isFinite(def.maxIterations) && def.maxIterations >= 1) seed.maxIterations = Math.round(def.maxIterations);
-    const node = addNodeWith('agent', x, y, seed);
-    consoleUi.log(`Seeded agent "${seed.title}" (model ${def.model || NODE_TYPES.agent.defaults.model}, ${(seed.tools || []).join(', ') || 'no tools'})`, 'ok');
-    consoleUi.toast(`Added agent node ${seed.title}`);
+    const seed = AGS.domain.graph.llmSeedFromDef(def);
+    const node = addNodeWith('llm', x, y, seed);
+    consoleUi.log(`Seeded LLM "${seed.title}" from agent definition "${def.id}" (model ${def.model || NODE_TYPES.llm.defaults.model}, ${(seed.tools || []).join(', ') || 'no tools'})`, 'ok');
+    consoleUi.toast(`Added LLM node ${seed.title}`);
     return node;
   }
 
-  function addSubgraphNode(info, x, y) {
-    const graph = String((info && (info.graph || info.id || info.name)) || '').trim();
-    if (!graph) return consoleUi.toast('Subgraph card carried no graph name', true);
-    const node = addNodeWith('subgraph', x, y, {
-      title: String((info && info.name) || graph) || NODE_TYPES.subgraph.defaults.title,
-      graph,
-      inputKey: 'messages',
-      outputKey: 'messages',
-    });
-    consoleUi.toast(`Added subgraph node ${graph}`);
-    return node;
-  }
-
-  async function openServedSubgraph(name) {
+  async function openServedDesign(name) {
     const graphName = String(name || '').trim();
     if (!graphName) return;
     if (state.running) {
@@ -81,14 +66,14 @@
     consoleUi.toast(`Opened ${graph.name}`);
   }
 
-  function openSubgraphCard(card) {
-    if (card.dataset.subgraphSource === 'library') {
-      const id = card.dataset.subgraphId || '';
-      const entry = fx.libraryAll().find((e) => e && (e.id === id || (!id && String(e.name) === card.dataset.subgraph)));
+  function openDesignCard(card) {
+    if (card.dataset.designSource === 'library') {
+      const id = card.dataset.designId || '';
+      const entry = fx.libraryAll().find((e) => e && (e.id === id || (!id && String(e.name) === card.dataset.design)));
       if (!entry) return consoleUi.toast('That saved design is no longer in the library', true);
       return fx.openLibraryGraph(entry.id || id);
     }
-    return openServedSubgraph(card.dataset.subgraph);
+    return openServedDesign(card.dataset.design);
   }
 
   /* ============================================================
@@ -180,11 +165,12 @@
   }
 
   /* ============================================================
-     agent + subgraph components (serve.py /components/agents,
-     /components/subgraphs; saved subgraphs come from the library)
+     agent components + designs (serve.py /components/agents,
+     /components/subgraphs; saved designs come from the library).
+     Designs are opened in the editor, never dropped as nodes.
      ============================================================ */
-  let AGENT_COMPONENTS = null;    // null = unavailable (file:// or route missing): the palette shows the hint
-  let SUBGRAPH_COMPONENTS = null; // served finance graphs; library subgraphs read straight from LIB_KEY
+  let AGENT_COMPONENTS = null; // null = unavailable (file:// or route missing): the palette shows the hint
+  let DESIGN_COMPONENTS = null; // served finance graphs; library designs read straight from LIB_KEY
 
   function agentComponentById(id) {
     return (AGENT_COMPONENTS || []).find((a) => a && a.id === id) || null;
@@ -198,7 +184,7 @@
     const tools = Array.isArray(a.tools) ? a.tools.filter(Boolean).length : 0;
     const toolChip = !broken && tools ? `<i class="tpl-chip agent-chip" title="Tools available to this agent">${tools} tool${tools === 1 ? '' : 's'}</i>` : '';
     return `<div class="palette-card tpl-card agent-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-agent="${esc(id)}"`} title="${broken ? 'Agent file could not be parsed' : 'Drag onto the canvas to add this agent'}">
-      <span class="palette-icon" style="--c:#a78bfa">${ICONS.agent}</span>
+      <span class="palette-icon" style="--c:#a78bfa">${ICONS.llm}</span>
       <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}${toolChip}</span><span class="palette-desc">${esc(desc)}</span></span>
     </div>`;
   }
@@ -220,29 +206,31 @@
     </div>`;
   }
 
-  function subgraphCardHtml(item) {
+  const DESIGN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.4" y="3.4" width="7.2" height="7.2" rx="1.8"/><rect x="13.4" y="13.4" width="7.2" height="7.2" rx="1.8"/><path d="M10.6 7h3.2a2.6 2.6 0 012.6 2.6v3.8"/><path d="M13.4 17h-3.2a2.6 2.6 0 01-2.6-2.6V10.6"/></svg>';
+
+  function designCardHtml(item) {
     const name = String(item.name || '');
     const source = String(item.source || '');
-    const idAttr = source === 'library' && item.id ? ` data-subgraph-id="${esc(String(item.id))}"` : '';
-    return `<div class="palette-card tpl-card subgraph-card" draggable="true" data-subgraph="${esc(name)}" data-subgraph-source="${esc(source)}"${idAttr} title="Press Open to load into the editor; drag onto the canvas to add as a subgraph (${esc(source)})">
-      <span class="palette-icon" style="--c:#60a5fa">${ICONS.subgraph}</span>
+    const idAttr = source === 'library' && item.id ? ` data-design-id="${esc(String(item.id))}"` : '';
+    return `<div class="palette-card tpl-card design-card" data-design="${esc(name)}" data-design-source="${esc(source)}"${idAttr} title="Press Open to load into the editor (${esc(source)})">
+      <span class="palette-icon" style="--c:#60a5fa">${DESIGN_ICON}</span>
       <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}<i class="tpl-chip source-${esc(source)}">${esc(source)}</i></span><span class="palette-desc">${source === 'finance' ? 'Served finance graph' : 'Saved graph in this browser'}</span></span>
-      <button type="button" class="btn tiny ghost palette-open" data-subgraph-open title="Open in the editor">Open</button>
+      <button type="button" class="btn tiny ghost palette-open" data-design-open title="Open in the editor">Open</button>
     </div>`;
   }
 
-  function subgraphsGroupHtml() {
+  function designsGroupHtml() {
     const cards = [
-      ...fx.libraryAll().filter((e) => e && e.name).map((e) => subgraphCardHtml({ name: e.name, source: 'library', id: e.id })),
-      ...(Array.isArray(SUBGRAPH_COMPONENTS) ? SUBGRAPH_COMPONENTS : [])
-        .filter((s) => s && s.name).map((s) => subgraphCardHtml({ name: s.name, source: 'finance' })),
+      ...fx.libraryAll().filter((e) => e && e.name).map((e) => designCardHtml({ name: e.name, source: 'library', id: e.id })),
+      ...(Array.isArray(DESIGN_COMPONENTS) ? DESIGN_COMPONENTS : [])
+        .filter((s) => s && s.name).map((s) => designCardHtml({ name: s.name, source: 'finance' })),
     ].join('');
-    const servedHint = SUBGRAPH_COMPONENTS === null
+    const servedHint = DESIGN_COMPONENTS === null
       ? '<p class="tpl-empty">Served finance graphs unavailable (serve the studio to list them)</p>'
       : (!cards ? '<p class="tpl-empty">No designs yet \u2014 save a graph or serve finance graphs</p>' : '');
-    return `<div class="palette-group tpl-group" id="palette-subgraphs">
+    return `<div class="palette-group tpl-group" id="palette-designs">
       <div class="tpl-head">Designs</div>
-      ${cards ? '<p class="tpl-hint">Open to edit in the editor. Drag onto the canvas to add as a subgraph.</p>' : ''}
+      ${cards ? '<p class="tpl-hint">Open to edit in the editor.</p>' : ''}
       ${cards}${servedHint}
     </div>`;
   }
@@ -258,26 +246,13 @@
     });
   }
 
-  function bindSubgraphCards() {
-    dom.paletteEl.querySelectorAll('.tpl-card[data-subgraph]').forEach((card) => {
-      card.addEventListener('dragstart', (ev) => {
-        if (ev.target.closest && ev.target.closest('[data-subgraph-open]')) {
-          ev.preventDefault();
-          return;
-        }
-        ev.dataTransfer.setData('text/x-subgraph', JSON.stringify({
-          graph: card.dataset.subgraph,
-          source: card.dataset.subgraphSource,
-        }));
-        ev.dataTransfer.effectAllowed = 'copy';
-        card.classList.add('dragging');
-      });
-      card.addEventListener('dragend', () => card.classList.remove('dragging'));
-      const openBtn = card.querySelector('[data-subgraph-open]');
+  function bindDesignCards() {
+    dom.paletteEl.querySelectorAll('.tpl-card[data-design]').forEach((card) => {
+      const openBtn = card.querySelector('[data-design-open]');
       if (openBtn) {
         openBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          openSubgraphCard(card);
+          openDesignCard(card);
         });
       }
     });
@@ -290,11 +265,11 @@
     bindAgentCards();
   }
 
-  function refreshSubgraphSection() {
-    const group = document.getElementById('palette-subgraphs');
+  function refreshDesignSection() {
+    const group = document.getElementById('palette-designs');
     if (!group) return paletteUi.renderPalette();
-    group.outerHTML = subgraphsGroupHtml();
-    bindSubgraphCards();
+    group.outerHTML = designsGroupHtml();
+    bindDesignCards();
   }
 
   async function loadAgentComponents() {
@@ -313,20 +288,20 @@
     refreshAgentSection();
   }
 
-  async function loadSubgraphComponents() {
+  async function loadDesignComponents() {
     if (location.protocol !== 'file:') {
       try {
         const res = await fetch('/components/subgraphs', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (data && Array.isArray(data.subgraphs)) {
-          SUBGRAPH_COMPONENTS = data.subgraphs.filter((s) => s && typeof s === 'object' && s.name);
+          DESIGN_COMPONENTS = data.subgraphs.filter((s) => s && typeof s === 'object' && s.name);
         }
       } catch {
-        /* keep the hint; library subgraphs are unaffected */
+        /* keep the hint; library designs are unaffected */
       }
     }
-    refreshSubgraphSection();
+    refreshDesignSection();
   }
 
   let bound = false;
@@ -335,7 +310,7 @@
     bound = true;
     paletteUi.registerGroup({ html: templatesGroupHtml, bind: bindTemplateCards });
     paletteUi.registerGroup({ html: agentsGroupHtml, bind: bindAgentCards });
-    paletteUi.registerGroup({ html: subgraphsGroupHtml, bind: bindSubgraphCards });
+    paletteUi.registerGroup({ html: designsGroupHtml, bind: bindDesignCards });
   }
 
   AGS.features.resources = {
@@ -343,14 +318,13 @@
     bind,
     loadOutputTemplates,
     loadAgentComponents,
-    loadSubgraphComponents,
+    loadDesignComponents,
     addAgentNode,
-    addSubgraphNode,
     agentComponentById,
     agentComponents() { return AGENT_COMPONENTS; },
     outputTemplateById,
     templateBindRowsHtml,
     refreshAgentSection,
-    refreshSubgraphSection,
+    refreshDesignSection,
   };
 })(globalThis.AGS = globalThis.AGS || {});

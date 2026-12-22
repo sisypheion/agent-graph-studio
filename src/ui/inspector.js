@@ -10,6 +10,7 @@
   const { SCHEMA_TYPES, SCHEMA_REDUCERS } = AGS.domain.schema;
   const { deleteNode, deleteEdge, duplicateNode, unbindTemplate } = AGS.domain.mutations;
   const { modelOptions, modelNote, decisionModelNote } = AGS.domain.models;
+  const { toolBindingsFor } = AGS.domain.graph;
   const ICONS = AGS.ui.icons;
   const dom = AGS.core.dom;
   const { renderNodes, renderEdges, edgeLabel } = AGS.ui.canvas;
@@ -135,26 +136,45 @@
         parts.push(text('inputs', 'Input fields'));
         break;
       case 'llm': {
+        if (c.agentId) {
+          const ref = fx.agentComponentById(c.agentId);
+          parts.push(`<div class="field"><span class="field-label">Seeded from agent definition</span><div class="muted">${esc(ref && ref.name ? ref.name : c.agentId)}${ref && ref.parsed === false ? ' \u2014 file unreadable' : ''}</div>
+          <span class="field-hint">Values were copied into this node at drop time; edits here are local and do not change the definition.</span></div>`);
+        }
         parts.push(select('model', 'Model', modelOptions(c.model, 'llm')));
         const note = modelNote();
         if (note) parts.push(note);
-        parts.push(fieldWrap('System prompt', `<textarea data-field="system" rows="5">${esc(c.system)}</textarea>`));
+        parts.push(select('inputSource', 'Input', ['state', 'chat', 'file']));
+        if (c.inputSource === 'file') {
+          parts.push(fieldWrap('Input file', `<input type="text" data-field="inputFile" value="${esc(c.inputFile ?? '')}" placeholder="data/agents/research/notes/input.md">
+          <span class="field-hint">The file's contents are the prompt input for this call.</span>`));
+        } else if (c.inputSource === 'chat') {
+          parts.push(`<p class="state-note">Input: the user's chat message.</p>`);
+        } else {
+          parts.push(`<p class="state-note">Input: the previous node's output on the flow path.</p>`);
+        }
+        parts.push(select('systemSource', 'System prompt source', ['inline', 'file']));
+        if (c.systemSource === 'file') {
+          parts.push(fieldWrap('System prompt file', `<input type="text" data-field="systemFile" value="${esc(c.systemFile ?? '')}" placeholder="prompts/critic.md">
+          <span class="field-hint">The file's contents become the static system prompt.</span>`));
+        } else {
+          parts.push(fieldWrap('System prompt', `<textarea data-field="system" rows="5">${esc(c.system)}</textarea>`));
+        }
         parts.push(fieldWrap('Temperature', `<div class="range-row"><input type="range" data-field="temperature" min="0" max="1" step="0.05" value="${c.temperature}"><span class="range-val">${c.temperature}</span></div>`));
         parts.push(num('maxTokens', 'Max tokens', 1));
-        break;
-      }
-      case 'agent': {
-        if (node.config.agentId) {
-          const ref = fx.agentComponentById(node.config.agentId);
-          const overridden = node.config.roleOverride || node.config.systemOverride;
-          parts.push(`<div class="field"><span class="field-label">Referenced agent</span><div class="muted">${esc(ref && ref.name ? ref.name : node.config.agentId)}${overridden ? ' (overridden)' : ''}${ref && ref.parsed === false ? ' \u2014 file unreadable' : ''}</div></div>`);
-          parts.push(fieldWrap('Role override', `<input type="text" data-field="roleOverride" value="${esc(node.config.roleOverride ?? '')}" placeholder="leave empty to use the definition's role line">`));
-          parts.push(fieldWrap('System override', `<textarea data-field="systemOverride" rows="4" placeholder="leave empty to use the definition's system prompt">${esc(node.config.systemOverride ?? '')}</textarea>`));
+        parts.push(`<div class="insp-section-title">Tools</div>`);
+        parts.push(chips('tools', 'Built-in tools', TOOLS));
+        const bound = toolBindingsFor(node.id);
+        if (bound.length) {
+          parts.push(`<div class="field"><span class="field-label">Bound Tool nodes</span>${bound.map((e) => {
+            const src = nodeById(e.from);
+            return `<div class="tpl-bind-row"><span class="tpl-bind-id">${esc(src ? src.config.title : e.from)}</span><span class="tpl-bind-meta">${esc(src ? src.config.tool : '')}</span><button type="button" class="tpl-unbind" data-tool-unbind="${esc(e.id)}" title="Remove tool binding" aria-label="Remove tool binding">&times;</button></div>`;
+          }).join('')}<span class="field-hint">Shift-drag a Tool node's port to this node's input port to bind it here.</span></div>`);
         }
-        parts.push(select('model', 'Model', modelOptions(c.model, 'agent')));
-        const note = modelNote();
-        if (note) parts.push(note);
-        parts.push(chips('tools', 'Tools', TOOLS));
+        parts.push(fieldWrap('MCP services', `<input type="text" data-list="mcp" value="${esc((c.mcp || []).join(', '))}" placeholder="filesystem, github">
+        <span class="field-hint">Comma-separated MCP server names whose tools this node may call.</span>`));
+        parts.push(fieldWrap('Skills', `<input type="text" data-list="skills" value="${esc((c.skills || []).join(', '))}" placeholder="critique, source-registry">
+        <span class="field-hint">Comma-separated skill ids the node may load; copied from the agent definition when seeded.</span>`));
         parts.push(num('maxIterations', 'Max iterations', 1));
         break;
       }
@@ -193,12 +213,6 @@
         parts.push(select('backend', 'Backend', ['memory', 'sqlite', 'postgres']));
         parts.push(text('threadId', 'Thread id'));
         break;
-      case 'subgraph':
-        parts.push(text('graph', 'Graph variable'));
-        parts.push(text('inputKey', 'Input channel'));
-        parts.push(text('outputKey', 'Output channel'));
-        parts.push(`<p class="state-note">Exports as <code>builder.add_node("fn", graph_name)</code>. Import the compiled subgraph yourself; the mockup does not inline it.</p>`);
-        break;
       case 'file':
         parts.push(fieldWrap('Path', `<input type="text" data-field="path" value="${esc(c.path ?? '')}" placeholder="data/agents/research/notes/name.md">
         <span class="field-hint">Free-form path the component reads and writes; bind an output template to shape what is written.</span>`));
@@ -209,7 +223,7 @@
       default:
         break;
     }
-    if (['llm', 'decider', 'agent', 'tool', 'human', 'subgraph', 'file'].includes(node.type)) {
+    if (['llm', 'decider', 'tool', 'human', 'file'].includes(node.type)) {
       parts.push(fieldWrap('State writes',
         `<input type="text" data-writes value="${esc((c.writes || []).join(', '))}" placeholder="messages, category">
        <span class="field-hint">Channels this node updates. Undeclared keys are flagged by Validate.</span>`));
@@ -325,7 +339,20 @@
         renderNodes();
         renderEdges();
         saveStateSoon();
+        if (key === 'inputSource' || key === 'systemSource') renderInspector();
       });
+    });
+
+    dom.inspectorEl.querySelectorAll('[data-list]').forEach((el) => {
+      el.addEventListener('input', () => {
+        node.config[el.dataset.list] = el.value.split(',').map((s) => s.trim()).filter(Boolean);
+        renderNodes();
+        saveStateSoon();
+      });
+    });
+
+    dom.inspectorEl.querySelectorAll('[data-tool-unbind]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteEdge(btn.dataset.toolUnbind));
     });
 
     dom.inspectorEl.querySelectorAll('[data-array]').forEach((el) => {

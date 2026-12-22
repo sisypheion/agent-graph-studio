@@ -6,7 +6,7 @@
 
   const { state, saveStateSoon } = AGS.core.store;
   const { NODE_TYPES } = AGS.domain.vocabulary;
-  const { addNode, bindAgentDef, addEdge, bindTemplate, deleteEdge } = AGS.domain.mutations;
+  const { addNode, applyAgentDef, addEdge, bindTemplate, deleteEdge } = AGS.domain.mutations;
   const { NODE_W, curve, scheduleEdges } = AGS.ui.canvas;
   const { applyView, zoomAt } = AGS.ui.view;
   const { setSelection } = AGS.ui.inspector;
@@ -18,7 +18,6 @@
   let fx = {
     runNodeTest() {},
     addAgentNode() {},
-    addSubgraphNode() {},
     toast() {},
   };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
@@ -80,22 +79,13 @@
       const agentId = ev.dataTransfer.getData('text/x-agent');
       if (agentId) {
         const nodeEl = ev.target && ev.target.closest ? ev.target.closest('.node') : null;
-        const overAgentNode = nodeEl && nodeEl.classList.contains('type-agent');
-        if (overAgentNode) {
-          bindAgentDef(nodeEl.dataset.id, agentId);
+        const overLlm = nodeEl && nodeEl.classList.contains('type-llm');
+        if (overLlm) {
+          applyAgentDef(nodeEl.dataset.id, agentId);
         } else {
           const at = dropAt();
           fx.addAgentNode(agentId, at.x, at.y);
         }
-        return;
-      }
-      const subRaw = ev.dataTransfer.getData('text/x-subgraph');
-      if (subRaw) {
-        let info = null;
-        try { info = JSON.parse(subRaw); } catch { info = null; }
-        if (!info || typeof info !== 'object') info = { graph: String(subRaw) };
-        const at = dropAt();
-        fx.addSubgraphNode(info, at.x, at.y);
         return;
       }
       const templateId = ev.dataTransfer.getData('text/x-template');

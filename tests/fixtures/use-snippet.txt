@@ -1,0 +1,19 @@
+# 1. Save graph.py from the previous tab into an empty directory.
+# 2. Install LangGraph.
+pip install -U langgraph
+
+# 3. Create langgraph.json beside graph.py:
+# {
+#   "graphs": { "support_triage": "./graph.py:graph" }
+# }
+
+# 4. Run one turn.
+python -c "from graph import graph; print(graph.invoke({'messages': [{'role': 'user', 'content': 'Where is my refund?'}]}))"
+
+# 5. Or serve it with the LangGraph dev server.
+pip install -U "langgraph-cli[inmem]"
+langgraph dev
+
+# Node bodies are TODO stubs: implement them before invoking.
+# Human nodes compile to interrupt_before, so the real graph pauses where the mock pauses.
+# Breakpoints in the studio are a preview; export them into interrupt_before for parity.

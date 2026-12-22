@@ -177,7 +177,7 @@
     const nodes = state.nodes.slice(0, 120).map((n) => {
       const out = { id: n.id, type: n.type, title: n.config.title };
       if (n.type === 'router') out.branches = (n.config.routes || []).map((r) => r.label);
-      if (n.type === 'agent') out.tools = (n.config.tools || []).slice(0, 12);
+      if (n.type === 'llm') out.tools = (n.config.tools || []).slice(0, 12);
       if (n.type === 'memory') out.backend = n.config.backend;
       return out;
     });

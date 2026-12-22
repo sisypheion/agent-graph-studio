@@ -12,9 +12,15 @@
       defaults: { title: 'Start', inputs: 'messages, user_id', writes: [] },
     },
     llm: {
-      label: 'LLM', color: '#8b9dff', desc: 'Single model call',
-      purpose: "One model call, then the flow moves on. Pick this when a single pass is enough (classify, draft, summarize); it cannot call tools or loop. If the model needs tools or several steps, use an Agent.",
-      defaults: { title: 'LLM call', model: 'qwen3.5:9b-mlx', system: 'You are a helpful assistant.', temperature: 0.3, maxTokens: 1024, writes: ['messages'] },
+      label: 'LLM', color: '#8b9dff', desc: 'Model call, with optional tools',
+      purpose: "One model call that moves the flow on. The system prompt is static; the input comes from the chat, a file, or the previous node. Attach tools (built-in, canvas Tool nodes, or MCP services) and skills and it loops over them up to the iteration cap; with none attached it is a single pass. Drag an agent definition (Agents palette) onto the canvas to seed one of these from a designed agent instead of rebuilding it.",
+      defaults: {
+        title: 'LLM call', model: 'qwen3.5:9b-mlx',
+        system: 'You are a helpful assistant.', systemSource: 'inline', systemFile: '',
+        inputSource: 'state', inputFile: '',
+        tools: [], skills: [], mcp: [], maxIterations: 1,
+        temperature: 0.3, maxTokens: 1024, writes: ['messages'],
+      },
     },
     decider: {
       label: 'Decider', color: '#84cc16', desc: 'System-One decision model',
@@ -24,14 +30,9 @@
         labels: ['billing', 'technical', 'other'], minConfidence: 0, writes: ['category'],
       },
     },
-    agent: {
-      label: 'Agent', color: '#a78bfa', desc: 'Tool-using agent loop',
-      purpose: "A model that can call its tools and keep working in a loop until it answers or hits the iteration cap. Pick it when the number of steps depends on what the model finds; a single pass needs only an LLM node.",
-      defaults: { title: 'Agent', model: 'qwen3.5:9b-mlx', tools: ['web_search'], maxIterations: 8, writes: ['messages'] },
-    },
     tool: {
       label: 'Tool', color: '#fbbf24', desc: 'Deterministic tool',
-      purpose: "A deterministic operation (search, a query) that an Agent invokes. It never sits on the flow path: bind it to the agent as a resource (shift-drag a binding, or let the copilot wire it).",
+      purpose: "A deterministic operation (search, a query) that an LLM node invokes. It never sits on the flow path: bind it to the LLM as a resource (shift-drag a binding, or let the copilot wire it) and it shows under the LLM's Tools attachment.",
       defaults: { title: 'Web search', tool: 'web_search', timeout: 30, writes: ['tool_result'] },
     },
     router: {
@@ -60,11 +61,6 @@
       label: 'End', color: '#94a3b8', desc: 'Terminal node',
       purpose: "Stops the run (LangGraph END): the branch that reaches it finishes, and it has no outgoing flow. Wire it where the work is done.",
       defaults: { title: 'End', output: 'messages[-1]', writes: [] },
-    },
-    subgraph: {
-      label: 'Subgraph', color: '#60a5fa', desc: 'Nested compiled graph',
-      purpose: "A compiled graph that runs inside this one: state flows in and out through the keys you configure here. The mockup does not inline its contents; the real runtime wires it as a nested node.",
-      defaults: { title: 'Subgraph', graph: 'research', inputKey: 'messages', outputKey: 'messages', writes: ['messages'] },
     },
     file: {
       label: 'File', color: '#6ee7b7', desc: 'File component on disk',

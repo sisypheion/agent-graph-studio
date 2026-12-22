@@ -49,5 +49,45 @@
       });
   }
 
-  AGS.domain.departments = { departmentSlug, departmentLabel, groupAgentsByDepartment };
+  /* Overview layout for one department: Start -> one seeded LLM node per
+     readable agent definition -> End, laid out in a grid. This is a
+     generated roster view, not a working flow: there are no inter-agent
+     edges, because definitions declare no relations between agents.
+     Returns null when no agent in the group is readable. */
+  function departmentOverviewGraph(group) {
+    const graph = AGS.domain.graph;
+    if (!group || !Array.isArray(group.agents)) return null;
+    const readable = group.agents.filter((a) => a && a.parsed !== false && a.id);
+    if (!readable.length) return null;
+    const cols = 3;
+    const x0 = 360, y0 = 40, dx = 380, dy = 220;
+    const rows = Math.ceil(readable.length / cols);
+    const midY = y0 + ((rows - 1) * dy) / 2;
+    const agentNodes = readable.map((agent, i) => graph.mkNode(
+      'llm',
+      x0 + (i % cols) * dx,
+      y0 + Math.floor(i / cols) * dy,
+      `dept-${String(agent.id).replace(/[^A-Za-z0-9_-]+/g, '-')}`,
+      graph.llmSeedFromDef(agent),
+    ));
+    const nodes = [
+      graph.mkNode('start', 40, midY, 'dept-start', { title: 'Start' }),
+      ...agentNodes,
+      graph.mkNode('end', x0 + cols * dx, midY, 'dept-end', { title: 'End' }),
+    ];
+    const edges = [];
+    for (const n of agentNodes) {
+      edges.push({ id: `e-${n.id}-in`, from: 'dept-start', to: n.id, fromPort: null, kind: 'flow' });
+      edges.push({ id: `e-${n.id}-out`, from: n.id, to: 'dept-end', fromPort: null, kind: 'flow' });
+    }
+    return {
+      name: `Department overview — ${group.label}`,
+      schema: [],
+      breakpoints: [],
+      nodes,
+      edges,
+    };
+  }
+
+  AGS.domain.departments = { departmentSlug, departmentLabel, groupAgentsByDepartment, departmentOverviewGraph };
 })(globalThis.AGS = globalThis.AGS || {});

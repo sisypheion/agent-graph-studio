@@ -8,7 +8,7 @@
 
   const COPILOT_CAPS = 'I can add, rename or delete nodes, wire ports, add state channels, set breakpoints, load a template, tidy the layout and validate. Try: "Add a human review after Draft reply" or "Add state channel plan as list".';
 
-  const NODE_WORDS = '(llm|agent|router|human|memory|tool|subgraph|start|end)';
+  const NODE_WORDS = '(llm|decider|router|human|memory|tool|start|end|file)';
   const ACTION_WORDS = 'add|create|insert|connect|wire|link|rename|delete|remove|set|pause|tidy|arrange|validate|check';
 
   function normalizeTypeWord(word) {

@@ -28,11 +28,23 @@
     return { id, type, x, y, config: { ...defaultConfig(type), ...overrides } };
   }
 
+  /* Config overrides seeding an LLM node from an agent definition. The node
+     is self-contained afterwards; agentId stays as provenance only. */
+  function llmSeedFromDef(def) {
+    const seed = { agentId: def.id, title: String(def.name || def.id), systemSource: 'inline' };
+    if (def.system) seed.system = def.system;
+    if (def.model) seed.model = def.model;
+    if (Array.isArray(def.tools)) seed.tools = def.tools.filter(Boolean);
+    if (Array.isArray(def.skills)) seed.skills = def.skills.filter(Boolean);
+    if (Number.isFinite(def.maxIterations) && def.maxIterations >= 1) seed.maxIterations = Math.round(def.maxIterations);
+    return seed;
+  }
+
   function seedGraph() {
     const nodes = [
       mkNode('start', 40, 340, 'start', { title: 'Start', inputs: 'messages, user_id' }),
       mkNode('llm', 280, 340, 'intake', {
-        title: 'Intake', temperature: 0.2, maxTokens: 256,
+        title: 'Intake', inputSource: 'chat', temperature: 0.2, maxTokens: 256,
         system: 'Extract the customer\'s question and any account context from the message in plain language. Do not decide a category.',
         writes: ['messages', 'intake'],
       }),
@@ -55,10 +67,10 @@
           { id: 'r_other', label: 'other', expr: 'True' },
         ],
       }),
-      mkNode('agent', 1080, 140, 'billing_agent', {
+      mkNode('llm', 1080, 140, 'billing_agent', {
         title: 'Billing agent', tools: ['sql_query', 'http_request'], maxIterations: 6,
       }),
-      mkNode('agent', 1080, 600, 'tech_agent', {
+      mkNode('llm', 1080, 600, 'tech_agent', {
         title: 'Technical agent', tools: ['web_search', 'http_request'], maxIterations: 8,
       }),
       mkNode('llm', 1360, 340, 'writer', {
@@ -83,7 +95,7 @@
       { id: 'e8', from: 'tech_agent', to: 'writer', fromPort: null, kind: 'flow' },
       { id: 'e9', from: 'writer', to: 'review', fromPort: null, kind: 'flow' },
       { id: 'e10', from: 'review', to: 'end', fromPort: null, kind: 'flow' },
-      { id: 'e11', from: 'search_tool', to: 'tech_agent', fromPort: null, kind: 'resource', label: 'tool' },
+      { id: 'e11', from: 'search_tool', to: 'tech_agent', fromPort: null, kind: 'resource', label: 'tools' },
       { id: 'e12', from: 'writer', to: 'memory', fromPort: null, kind: 'resource', label: 'checkpoint' },
     ];
     return { name: 'support-triage', nodes, edges, schema: clone(DEFAULT_SCHEMA) };
@@ -99,6 +111,26 @@
   function templateBindingsFor(nodeId) {
     const state = getState();
     return state.edges.filter((e) => e.to === nodeId && isTemplateBinding(e));
+  }
+
+  /* Canvas Tool nodes bound to an LLM as resources (shift-drag). These are
+     the "tools" attachment that sits beside the built-in tool chips. */
+  function toolBindingsFor(nodeId) {
+    const state = getState();
+    if (!state) return [];
+    return state.edges.filter((e) => {
+      if (!e || e.kind !== 'resource' || e.to !== nodeId) return false;
+      const src = state.nodes.find((n) => n.id === e.from);
+      return src && src.type === 'tool';
+    });
+  }
+
+  /* An LLM loops only when something is attached: built-in tools, canvas
+     Tool bindings, MCP services, or skills. */
+  function llmHasAttachments(node) {
+    const c = node.config || {};
+    return !!(c.tools && c.tools.length) || !!(c.mcp && c.mcp.length)
+      || !!(c.skills && c.skills.length) || toolBindingsFor(node.id).length > 0;
   }
 
   /* ---------------- graph snapshot / serialization ---------------- */
@@ -135,17 +167,33 @@
     const nodes = [];
     const ids = new Set();
     for (const raw of data.nodes) {
-      if (!raw || !NODE_TYPES[raw.type] || ids.has(String(raw.id))) continue;
-      const id = String(raw.id || uid(raw.type));
+      /* Legacy types retire into the LLM node: an `agent` keeps its model,
+         tools and iteration cap (plus the definition reference, if any) and
+         gains the LLM input/prompt fields; a `subgraph` has no LLM meaning
+         and is dropped, taking its edges with it below. */
+      let type = raw && raw.type;
+      let rawConfig = raw && raw.config;
+      if (type === 'subgraph') continue;
+      if (type === 'agent') {
+        type = 'llm';
+        rawConfig = {
+          ...(rawConfig || {}),
+          system: String((rawConfig && rawConfig.systemOverride) || 'You are a helpful assistant.'),
+        };
+        delete rawConfig.systemOverride;
+        delete rawConfig.roleOverride;
+      }
+      if (!raw || !NODE_TYPES[type] || ids.has(String(raw.id))) continue;
+      const id = String(raw.id || uid(type));
       ids.add(id);
-      const config = { ...defaultConfig(raw.type), ...(raw.config || {}) };
-      if (raw.type === 'llm' || raw.type === 'agent') AGS.domain.models.migrateNodeModel(raw.type, config, remaps);
-      if (raw.type === 'router') {
+      const config = { ...defaultConfig(type), ...(rawConfig || {}) };
+      if (type === 'llm') AGS.domain.models.migrateNodeModel(type, config, remaps);
+      if (type === 'router') {
         config.routes = (Array.isArray(config.routes) ? config.routes : [])
           .filter((r) => r && r.id)
           .map((r) => ({ id: String(r.id), label: String(r.label ?? 'route'), expr: String(r.expr ?? 'True') }));
       }
-      nodes.push({ id, type: raw.type, x: Number(raw.x) || 0, y: Number(raw.y) || 0, config });
+      nodes.push({ id, type, x: Number(raw.x) || 0, y: Number(raw.y) || 0, config });
     }
     if (!nodes.length) return null;
 
@@ -201,9 +249,12 @@
     configure,
     defaultConfig,
     mkNode,
+    llmSeedFromDef,
     seedGraph,
     isTemplateBinding,
     templateBindingsFor,
+    toolBindingsFor,
+    llmHasAttachments,
     currentSnapshot,
     snapshotJson,
     graphJson,
