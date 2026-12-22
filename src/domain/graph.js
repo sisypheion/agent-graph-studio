@@ -28,15 +28,60 @@
     return { id, type, x, y, config: { ...defaultConfig(type), ...overrides } };
   }
 
+  /* The agent definition shape, sanitized. Beyond the original fields
+     (system, model, tools, maxIterations) a definition declares the agent's
+     own working kit: skills and MCP services (LLM attachments), a memory
+     (Checkpointer backend + thread key), working files (path + purpose),
+     and coordination with department peers (dispatchesTo / reportsTo /
+     advises, by agent id). Absent or malformed parts degrade to empty,
+     never to a guess. */
+  const MEMORY_BACKENDS = ['memory', 'sqlite', 'postgres'];
+  const FILE_PURPOSES = ['read', 'write', 'reference'];
+  function stringList(value) {
+    return Array.isArray(value) ? value.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()) : [];
+  }
+  function normalizeAgentDef(def) {
+    const d = def && typeof def === 'object' ? def : {};
+    const memory = d.memory && typeof d.memory === 'object' && typeof d.memory.threadId === 'string' && d.memory.threadId.trim()
+      ? { backend: MEMORY_BACKENDS.includes(d.memory.backend) ? d.memory.backend : 'memory', threadId: d.memory.threadId.trim() }
+      : null;
+    const files = Array.isArray(d.files) ? d.files.filter((f) => f && typeof f === 'object' && typeof f.path === 'string' && f.path.trim() && FILE_PURPOSES.includes(f.purpose)).map((f) => ({ path: f.path.trim(), purpose: f.purpose })) : [];
+    const coord = d.coordination && typeof d.coordination === 'object' ? d.coordination : {};
+    return {
+      id: typeof d.id === 'string' && d.id ? d.id : '',
+      name: typeof d.name === 'string' ? d.name : '',
+      department: typeof d.department === 'string' ? d.department : '',
+      description: typeof d.description === 'string' ? d.description : '',
+      role: typeof d.role === 'string' ? d.role : '',
+      system: typeof d.system === 'string' ? d.system : '',
+      model: typeof d.model === 'string' ? d.model : '',
+      tools: stringList(d.tools),
+      skills: stringList(d.skills),
+      mcp: stringList(d.mcp),
+      maxIterations: Number.isFinite(d.maxIterations) && d.maxIterations >= 1 ? Math.round(d.maxIterations) : 1,
+      memory,
+      files,
+      coordination: {
+        dispatchesTo: stringList(coord.dispatchesTo),
+        reportsTo: typeof coord.reportsTo === 'string' && coord.reportsTo.trim() ? coord.reportsTo.trim() : null,
+        advises: stringList(coord.advises),
+      },
+    };
+  }
+
   /* Config overrides seeding an LLM node from an agent definition. The node
-     is self-contained afterwards; agentId stays as provenance only. */
+     is self-contained afterwards; agentId stays as provenance only. Memory
+     is not part of the node config: seeding binds a Checkpointer node. */
   function llmSeedFromDef(def) {
-    const seed = { agentId: def.id, title: String(def.name || def.id), systemSource: 'inline' };
-    if (def.system) seed.system = def.system;
-    if (def.model) seed.model = def.model;
-    if (Array.isArray(def.tools)) seed.tools = def.tools.filter(Boolean);
-    if (Array.isArray(def.skills)) seed.skills = def.skills.filter(Boolean);
-    if (Number.isFinite(def.maxIterations) && def.maxIterations >= 1) seed.maxIterations = Math.round(def.maxIterations);
+    const d = normalizeAgentDef(def);
+    const seed = { agentId: d.id, title: d.name || d.id, systemSource: 'inline' };
+    if (d.system) seed.system = d.system;
+    if (d.model) seed.model = d.model;
+    if (d.tools.length) seed.tools = d.tools;
+    if (d.skills.length) seed.skills = d.skills;
+    if (d.mcp.length) seed.mcp = d.mcp;
+    if (d.files.length) seed.files = d.files;
+    if (d.maxIterations > 1) seed.maxIterations = d.maxIterations;
     return seed;
   }
 
@@ -249,6 +294,7 @@
     configure,
     defaultConfig,
     mkNode,
+    normalizeAgentDef,
     llmSeedFromDef,
     seedGraph,
     isTemplateBinding,

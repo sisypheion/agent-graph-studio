@@ -75,13 +75,16 @@
     const from = nodeById(fromId);
     const to = nodeById(toId);
     if (!from || !to) return;
-    if (!hasOutput(from.type) || !hasInput(to.type)) return fx.toast('Invalid port direction', true);
+    /* A binding does not flow: a resource node (Checkpointer, Tool) attaches
+       to a target with an input port, even when the resource itself has no
+       output port (Memory) — only flow edges need both ends. */
+    if (kind === 'resource' ? !hasInput(to.type) : !hasOutput(from.type) || !hasInput(to.type)) return fx.toast('Invalid port direction', true);
     const exists = state.edges.some((e) => e.from === fromId && e.to === toId && (e.fromPort || null) === (fromPort || null));
     if (exists) return fx.toast('That connection already exists', true);
     const isResource = kind === 'resource';
     state.edges.push({
       id: uid('e'), from: fromId, to: toId, fromPort: fromPort || null, kind: isResource ? 'resource' : 'flow',
-      label: isResource ? (to.type === 'memory' ? 'checkpoint' : from.type === 'tool' && to.type === 'llm' ? 'tools' : 'binding') : undefined,
+      label: isResource ? (from.type === 'memory' ? 'checkpoint' : from.type === 'tool' && to.type === 'llm' ? 'tools' : 'binding') : undefined,
     });
     fx.renderEdges();
     fx.saveStateSoon();

@@ -51,6 +51,52 @@ test('departmentOverviewGraph wraps to a second row past three agents and is det
   assert.deepEqual(positions, [[360, 40], [740, 40], [1120, 40], [360, 260], [740, 260]]);
 });
 
+test('normalizeAgentDef sanitizes the working kit and degrades malformed parts', () => {
+  const { normalizeAgentDef, llmSeedFromDef } = AGS.domain.graph;
+  const d = normalizeAgentDef({
+    id: 'q', name: 'Quant', tools: ['python', 42, ' sql_query '], skills: 'nope',
+    mcp: ['filesystem'], memory: { backend: 'bogus', threadId: ' research-experiments ' },
+    files: [{ path: ' data/x.md ', purpose: 'write' }, { path: '', purpose: 'read' }, { path: 'y.md', purpose: 'sideways' }],
+    coordination: { dispatchesTo: ['a', 7], reportsTo: ' head ', advises: ['b'] },
+    maxIterations: 8,
+  });
+  assert.deepEqual(d.tools, ['python', 'sql_query']);
+  assert.deepEqual(d.skills, []);
+  assert.deepEqual(d.mcp, ['filesystem']);
+  assert.deepEqual(d.memory, { backend: 'memory', threadId: 'research-experiments' });
+  assert.deepEqual(d.files, [{ path: 'data/x.md', purpose: 'write' }]);
+  assert.deepEqual(d.coordination, { dispatchesTo: ['a'], reportsTo: 'head', advises: ['b'] });
+  assert.equal(d.maxIterations, 8);
+  assert.equal(normalizeAgentDef(null).memory, null);
+  assert.equal(normalizeAgentDef({}).maxIterations, 1);
+  const seed = llmSeedFromDef({ id: 'q', name: 'Quant', tools: ['python'], skills: ['guards'], mcp: ['fs'], files: [{ path: 'x.md', purpose: 'write' }], maxIterations: 3 });
+  assert.deepEqual(seed.mcp, ['fs']);
+  assert.deepEqual(seed.files, [{ path: 'x.md', purpose: 'write' }]);
+  assert.equal(seed.maxIterations, 3);
+});
+
+test('departmentOverviewGraph draws coordination edges and drops relations outside the group', () => {
+  const group = {
+    id: 'research', label: 'Research', unassigned: false,
+    agents: [
+      { id: 'head', name: 'Head', coordination: { dispatchesTo: ['quant', 'ghost', 'head'], reportsTo: null, advises: [] } },
+      { id: 'quant', name: 'Quant', coordination: { dispatchesTo: [], reportsTo: 'head', advises: [] } },
+      { id: 'critic', name: 'Critic', coordination: { dispatchesTo: [], reportsTo: null, advises: ['head', 'quant', 'outsider'] } },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  const coord = graph.edges.filter((e) => e.kind === 'resource');
+  assert.deepEqual(
+    coord.map((e) => [e.from, e.to, e.label]),
+    [
+      ['dept-head', 'dept-quant', 'dispatches'],
+      ['dept-quant', 'dept-head', 'reports'],
+      ['dept-critic', 'dept-head', 'advises'],
+      ['dept-critic', 'dept-quant', 'advises'],
+    ],
+  );
+});
+
 test('departmentOverviewGraph returns null when nothing is readable', () => {
   assert.equal(departmentOverviewGraph(null), null);
   assert.equal(departmentOverviewGraph({ id: 'x', label: 'X', agents: [] }), null);

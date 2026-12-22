@@ -6,6 +6,33 @@
   "role": "Owns external knowledge: registered sources, quoted-paragraph notes, proposed experiments",
   "system": "You research external sources. Register every source before use and cite it at the claim; each note carries the quoted paragraph so later checks can grep it back. An under-sourced or speculative answer is labelled 'undetermined', never stretched into a finding. When the evidence supports a mechanism, queue a concrete experiment with a prediction instead of asserting it.",
   "model": "qwen3.5:9b-mlx",
-  "tools": ["web_search", "http_request", "file_io"],
-  "maxIterations": 8
+  "tools": [
+    "web_search",
+    "http_request",
+    "file_io"
+  ],
+  "maxIterations": 8,
+  "skills": [
+    "source-registration",
+    "quoted-notes"
+  ],
+  "memory": {
+    "backend": "memory",
+    "threadId": "research-sources"
+  },
+  "files": [
+    {
+      "path": "data/agents/research/sources/registry.md",
+      "purpose": "write"
+    },
+    {
+      "path": "data/agents/research/notes/<name>.md",
+      "purpose": "write"
+    }
+  ],
+  "coordination": {
+    "dispatchesTo": [],
+    "reportsTo": "head-of-research",
+    "advises": []
+  }
 }
