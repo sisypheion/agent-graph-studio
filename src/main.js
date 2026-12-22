@@ -33,6 +33,8 @@ const {
 
 /* ---------------- feature modules ---------------- */
 const resourcesFeat = AGS.features.resources;
+const servedGraphFeat = AGS.features.servedGraph;
+const departmentsFeat = AGS.features.departments;
 const templatesFeat = AGS.features.templates;
 const libraryFeat = AGS.features.library;
 const trailsFeat = AGS.features.trails;
@@ -112,7 +114,12 @@ AGS.engine.run.configure({
   setSelection,
 });
 
-resourcesFeat.configure({ libraryAll: libraryFeat.libraryAll });
+resourcesFeat.configure({
+  libraryAll: libraryFeat.libraryAll,
+  openLibraryGraph: libraryFeat.openLibraryGraph,
+  applyGraph,
+});
+servedGraphFeat.configure({ refreshSubgraphs: resourcesFeat.loadSubgraphComponents });
 libraryFeat.configure({ applyGraph, refreshSubgraphs: resourcesFeat.refreshSubgraphSection });
 templatesFeat.configure({ applyGraph });
 AGS.ui.chrome.configure({ applyGraph, openCopilot: copilotDrawer.openCopilot });
@@ -171,6 +178,7 @@ function setConsoleLive(live) {
    ============================================================ */
 function applyGraph(graph, doFit = true) {
   if (state.running) cancelRun(true);
+  servedGraphFeat.clearTarget();
   state.name = graph.name;
   state.nodes = graph.nodes;
   state.edges = graph.edges;
@@ -192,6 +200,7 @@ function applyGraph(graph, doFit = true) {
    ============================================================ */
 async function init() {
   resourcesFeat.bind();
+  servedGraphFeat.bind();
   renderPalette();
   resourcesFeat.loadOutputTemplates();
   resourcesFeat.loadAgentComponents();
@@ -200,6 +209,7 @@ async function init() {
   trailsFeat.bind();
   libraryFeat.bind();
   templatesFeat.bind();
+  departmentsFeat.bind();
   AGS.ui.chrome.bind();
   const catalog = await refreshLocalModels();
   const saved = loadSaved();

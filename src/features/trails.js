@@ -8,10 +8,49 @@
   const overlayUi = AGS.ui.overlay;
 
   let trailsCurrent = null; // { graph, files } — the listing behind the open view
-  const TRAILS_LIST_STYLE = 'display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;padding:2px 0;';
   /* Missing or unknowable evidence renders as the word unknown — never a
      blank-looking zero, never an invented value. */
   const trailsWord = (v) => (v === undefined || v === null || v === '' ? 'unknown' : String(v));
+
+  function trailsBadge(word) {
+    const s = trailsWord(word);
+    const up = s.toUpperCase();
+    const tone = up === 'OK' || up === 'SUCCESS' || up === 'PASS'
+      ? 'ok'
+      : up === 'FAILED' || up === 'ERROR' || up === 'FAIL'
+        ? 'err'
+        : up === 'WAITING' || up === 'WARN' || up === 'SKIPPED' || up === 'TIMEOUT'
+          ? 'warn'
+          : 'unknown';
+    return `<span class="trail-badge ${tone}">${esc(s)}</span>`;
+  }
+
+  function trailsFact(label, value) {
+    return `<span class="trail-fact"><span class="trail-fact-label">${esc(label)}</span>${esc(trailsWord(value))}</span>`;
+  }
+
+  function trailsParseLast(line) {
+    const text = String(line || '').trim();
+    const out = { status: 'unknown', nodes: [], branches: [], wallMs: null, parsed: false };
+    if (!text) return out;
+    const statusMatch = text.match(/\b(OK|FAILED|WAITING|ERROR)\b/i);
+    if (statusMatch) { out.status = statusMatch[1].toUpperCase(); out.parsed = true; }
+    const nodesMatch = text.match(/nodes=\[([^\]]*)\]/);
+    if (nodesMatch) {
+      out.nodes = nodesMatch[1].split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+      out.parsed = true;
+    }
+    const branchesMatch = text.match(/branches=\[(.*?)\](?=\s|$)/);
+    if (branchesMatch) {
+      const re = /\(\s*['"]([^'"]*)['"]\s*,\s*['"]([^'"]*)['"]\s*\)/g;
+      let m;
+      while ((m = re.exec(branchesMatch[1]))) out.branches.push({ router: m[1], target: m[2] });
+      out.parsed = true;
+    }
+    const wallMatch = text.match(/wall_ms=([^\s]+)/);
+    if (wallMatch) { out.wallMs = wallMatch[1]; out.parsed = true; }
+    return out;
+  }
 
   function trailsModal() {
     return document.getElementById('trails-modal');
@@ -25,14 +64,21 @@
     return 'unknown';
   }
 
+  function trailsStampFacts(row) {
+    const s = row && row.stamp && typeof row.stamp === 'object' ? row.stamp : null;
+    const wall = s && s.wall_ms !== undefined && s.wall_ms !== null ? `${s.wall_ms} ms` : 'unknown';
+    return `<span class="trail-fact"><span class="trail-fact-label">wall</span>${esc(wall)}</span>
+      ${trailsFact('trace calls', s ? s.trace_calls : undefined)}`;
+  }
+
   function trailsStampMeta(row) {
     const s = row && row.stamp && typeof row.stamp === 'object' ? row.stamp : null;
-    return `${trailsStatusWord(s)} &middot; wall_ms ${esc(trailsWord(s ? s.wall_ms : undefined))} &middot; trace_calls ${esc(trailsWord(s ? s.trace_calls : undefined))}`;
+    return trailsBadge(trailsStatusWord(s)) + trailsStampFacts(row);
   }
 
   function trailsBackBar(backAttr, backLabel, rightText) {
     const right = rightText ? `<span class="muted small">${esc(rightText)}</span>` : '';
-    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:2px 0 4px"><button class="btn tiny ghost" ${backAttr}>&larr; ${esc(backLabel)}</button>${right}</div>`;
+    return `<div class="trails-backbar"><button class="btn tiny ghost" ${backAttr}>&larr; ${esc(backLabel)}</button>${right}</div>`;
   }
 
   function openTrails() {
@@ -70,14 +116,33 @@
       body.innerHTML = '<p class="library-empty">No run graphs yet. Cadence stamps and per-call traces land in the runs root (AGENTS_RUNS_DIR on serve.py\'s side), one directory per graph.</p>';
       return;
     }
-    const rows = graphs.map((g) => `
-      <div class="library-row" data-trails-graph="${esc(trailsWord(g.graph))}" style="cursor:pointer">
+    const rows = graphs.map((g) => {
+      const last = trailsParseLast(g.last);
+      const hasStamp = Boolean(g.last && String(g.last).trim());
+      const facts = [
+        trailsFact('runs', g.runs),
+        last.wallMs ? trailsFact('wall', `${last.wallMs} ms`) : '',
+      ].join('');
+      const nodes = last.nodes.length
+        ? `<div class="trail-detail"><span class="trail-detail-label">Nodes</span><span class="trail-chips">${last.nodes.map((n) => `<span class="trail-chip">${esc(n)}</span>`).join('')}</span></div>`
+        : '';
+      const branches = last.branches.length
+        ? `<div class="trail-detail"><span class="trail-detail-label">Branches</span><span class="trail-chips">${last.branches.map((b) => `<span class="trail-chip">${esc(b.router)} &rarr; ${esc(b.target)}</span>`).join('')}</span></div>`
+        : '';
+      const fallback = hasStamp && !last.parsed
+        ? `<div class="trail-detail"><span class="trail-detail-label">Last stamp</span><span class="trail-detail-value">${esc(String(g.last))}</span></div>`
+        : '';
+      const empty = hasStamp ? '' : '<div class="trail-detail"><span class="trail-detail-label">Last run</span><span class="trail-detail-value">no stamp yet</span></div>';
+      return `
+      <div class="library-row trails-row" data-trails-graph="${esc(trailsWord(g.graph))}">
         <div class="library-info">
-          <b>${esc(trailsWord(g.graph))}</b>
-          <span class="library-meta">${trailsWord(g.runs)} runs &middot; last: ${esc(trailsWord(g.last))}</span>
+          <div class="trails-row-head"><b>${esc(trailsWord(g.graph))}</b>${trailsBadge(hasStamp ? last.status : 'unknown')}</div>
+          <div class="trail-facts">${facts}</div>
+          ${nodes}${branches}${fallback}${empty}
         </div>
-      </div>`).join('');
-    body.innerHTML = `<div style="${TRAILS_LIST_STYLE}">${rows}</div>`;
+      </div>`;
+    }).join('');
+    body.innerHTML = `<div class="trails-list">${rows}</div>`;
   }
 
   async function trailsShowGraph(graph) {
@@ -112,27 +177,29 @@
     if (!body) return;
     const head = trailsBackBar('data-trails-back-graphs', 'All graphs', graph);
     const rows = files.map((f) => {
-      const meta = f.kind === 'stamp'
-        ? trailsStampMeta(f)
-        : `${esc(trailsWord(f.kind))} &middot; ${esc(trailsWord(f.size))} bytes`;
+      const isStamp = f.kind === 'stamp';
+      const badge = isStamp ? trailsBadge(trailsStatusWord(f.stamp)) : trailsBadge(f.kind);
+      const facts = isStamp
+        ? `${trailsStampFacts(f)}${trailsFact('modified', f.mtime)}`
+        : `${trailsFact('size', `${trailsWord(f.size)} bytes`)}${trailsFact('modified', f.mtime)}`;
       const attrs = f.kind === 'stamp'
-        ? `data-trails-run="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}" style="cursor:pointer"`
+        ? `data-trails-run="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}"`
         : f.kind === 'aborted'
-          ? `data-trails-aborted="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}" style="cursor:pointer"`
+          ? `data-trails-aborted="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}"`
           : f.kind === 'trace'
             // a killed run carries a trace but no stamp: the trace row is the
             // only door into that run's evidence
-            ? `data-trails-trace="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}" style="cursor:pointer"`
+            ? `data-trails-trace="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}"`
             : '';
       return `
-        <div class="library-row" ${attrs}>
+        <div class="library-row trails-row" ${attrs}>
           <div class="library-info">
-            <b>${esc(trailsWord(f.name))}</b>
-            <span class="library-meta">${esc(trailsWord(f.mtime))} &middot; ${meta}</span>
+            <div class="trails-row-head"><b>${esc(trailsWord(f.name))}</b>${badge}</div>
+            <div class="trail-facts">${facts}</div>
           </div>
         </div>`;
     }).join('');
-    body.innerHTML = head + `<div style="${TRAILS_LIST_STYLE}">${rows || '<p class="library-empty">No run files in this graph yet.</p>'}</div>`;
+    body.innerHTML = head + `<div class="trails-list">${rows || '<p class="library-empty">No run files in this graph yet.</p>'}</div>`;
   }
 
   async function trailsShowRun(graph, name) {
@@ -146,12 +213,12 @@
     const traceName = (row && row.stamp && typeof row.stamp.trace === 'string' && row.stamp.trace)
       ? row.stamp.trace
       : String(name).replace(/\.json$/, '.trace.jsonl');
+    const stamp = row && row.stamp && typeof row.stamp === 'object' ? row.stamp : null;
     const head = trailsBackBar('data-trails-back-files', 'Back to runs', graph) + `
-      <div class="library-row">
+      <div class="library-row trails-row">
         <div class="library-info">
-          <b>${esc(trailsWord(name))}</b>
-          <span class="library-meta">${trailsStampMeta(row || {})}</span>
-          <span class="library-meta">trace file: ${esc(traceName)}</span>
+          <div class="trails-row-head"><b>${esc(trailsWord(name))}</b>${trailsBadge(trailsStatusWord(stamp))}</div>
+          <div class="trail-facts">${trailsStampFacts(row || {})}${trailsFact('trace file', traceName)}</div>
         </div>
       </div>`;
     body.innerHTML = head + '<p class="library-empty">Loading trace…</p>';
@@ -179,11 +246,11 @@
         const rec = JSON.parse(line);
         if (!rec || typeof rec !== 'object' || Array.isArray(rec)) throw new Error('not a record');
         cards.push(`
-          <div class="library-row">
+          <div class="library-row trails-row">
             <div class="library-info">
-              <b>#${esc(trailsWord(rec.seq))} ${esc(trailsWord(rec.kind))}</b>
-              <span class="library-meta">model ${esc(trailsWord(rec.model))} &middot; wall_ms ${esc(trailsWord(rec.wall_ms))} &middot; outcome ${esc(trailsWord(rec.outcome))}</span>
-              <span class="library-meta">detail ${esc(trailsWord(rec.detail))}</span>
+              <div class="trails-row-head"><b>#${esc(trailsWord(rec.seq))} ${esc(trailsWord(rec.kind))}</b>${trailsBadge(rec.outcome)}</div>
+              <div class="trail-facts">${trailsFact('model', rec.model)}${trailsFact('wall', rec.wall_ms !== undefined && rec.wall_ms !== null ? `${rec.wall_ms} ms` : 'unknown')}</div>
+              <div class="trail-detail"><span class="trail-detail-label">Detail</span><span class="trail-detail-value">${esc(trailsWord(rec.detail))}</span></div>
             </div>
           </div>`);
       } catch {
@@ -191,7 +258,7 @@
       }
     }
     return cards.length
-      ? `<div style="${TRAILS_LIST_STYLE}">${cards.join('')}</div>`
+      ? `<div class="trails-list">${cards.join('')}</div>`
       : '<p class="library-empty">The trace file exists but holds no records.</p>';
   }
 
@@ -199,10 +266,10 @@
     const body = document.getElementById('trails-body');
     if (!body) return;
     const head = trailsBackBar('data-trails-back-files', 'Back to runs', graph) + `
-      <div class="library-row">
+      <div class="library-row trails-row">
         <div class="library-info">
-          <b>${esc(trailsWord(name))}</b>
-          <span class="library-meta">per-call trace &mdash; one line per model call</span>
+          <div class="trails-row-head"><b>${esc(trailsWord(name))}</b>${trailsBadge('trace')}</div>
+          <div class="trail-detail"><span class="trail-detail-value">Per-call trace &mdash; one record per model call</span></div>
         </div>
       </div>`;
     body.innerHTML = head + '<p class="library-empty">Loading trace…</p>';
@@ -221,10 +288,10 @@
     const body = document.getElementById('trails-body');
     if (!body) return;
     const head = trailsBackBar('data-trails-back-files', 'Back to runs', graph) + `
-      <div class="library-row">
+      <div class="library-row trails-row">
         <div class="library-info">
-          <b>${esc(trailsWord(name))}</b>
-          <span class="library-meta">aborted record — one line per kill</span>
+          <div class="trails-row-head"><b>${esc(trailsWord(name))}</b>${trailsBadge('aborted')}</div>
+          <div class="trail-detail"><span class="trail-detail-value">Aborted record &mdash; one line per kill</span></div>
         </div>
       </div>`;
     body.innerHTML = head + '<p class="library-empty">Loading…</p>';
@@ -235,7 +302,7 @@
       const text = await res.text();
       const lines = text.split(/\r?\n/).filter((l) => l.trim());
       out = lines.length
-        ? `<div style="${TRAILS_LIST_STYLE}">${lines.map((l) => `<div class="library-row"><div class="library-info"><span class="library-meta">${esc(l)}</span></div></div>`).join('')}</div>`
+        ? `<div class="trails-list">${lines.map((l) => `<div class="library-row trails-row"><div class="library-info"><div class="trail-detail"><span class="trail-detail-label">Record</span><span class="trail-detail-value">${esc(l)}</span></div></div></div>`).join('')}</div>`
         : '<p class="library-empty">The aborted record is empty.</p>';
     } catch (err) {
       out = `<p class="library-empty">Could not load the aborted record (${esc(err.message)}).</p>`;

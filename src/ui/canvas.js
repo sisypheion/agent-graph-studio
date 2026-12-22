@@ -41,7 +41,7 @@
       ? `<span class="port single" data-dir="out" data-node="${n.id}" title="Drag to connect"></span>` : '';
     const routes = n.type === 'router' ? `
     <div class="node-routes">${(n.config.routes || []).map((r) => `
-      <div class="route-row">
+      <div class="route-row" title="Route condition: ${esc(r.expr)}">
         <span class="route-label">${esc(r.label)}</span>
         <span class="route-expr">${esc(r.expr)}</span>
         <span class="port" data-dir="out" data-node="${n.id}" data-route="${r.id}" title="Drag to connect"></span>

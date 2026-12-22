@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Agent Graph Studio — LangGraph builder</title>
-<link rel="stylesheet" href="styles/tokens.css?v=11">
-<link rel="stylesheet" href="styles/base.css?v=11">
-<link rel="stylesheet" href="styles/topbar.css?v=11">
-<link rel="stylesheet" href="styles/palette.css?v=11">
-<link rel="stylesheet" href="styles/canvas.css?v=11">
-<link rel="stylesheet" href="styles/console.css?v=11">
-<link rel="stylesheet" href="styles/inspector.css?v=11">
-<link rel="stylesheet" href="styles/modals.css?v=11">
-<link rel="stylesheet" href="styles/copilot.css?v=11">
-<link rel="stylesheet" href="styles/library.css?v=11">
+<link rel="stylesheet" href="styles/tokens.css?v=12">
+<link rel="stylesheet" href="styles/base.css?v=12">
+<link rel="stylesheet" href="styles/topbar.css?v=15">
+<link rel="stylesheet" href="styles/palette.css?v=14">
+<link rel="stylesheet" href="styles/canvas.css?v=12">
+<link rel="stylesheet" href="styles/console.css?v=12">
+<link rel="stylesheet" href="styles/inspector.css?v=13">
+<link rel="stylesheet" href="styles/modals.css?v=13">
+<link rel="stylesheet" href="styles/copilot.css?v=12">
+<link rel="stylesheet" href="styles/library.css?v=13">
 </head>
 <body>
 
@@ -35,46 +35,68 @@
   </div>
 
   <div class="project">
-    <input id="graph-name" class="graph-name" value="support-triage" spellcheck="false" aria-label="Graph name">
+    <div class="graph-field" title="Click to rename this graph">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 5.5l4 4"/></svg>
+      <input id="graph-name" class="graph-name" value="support-triage" spellcheck="false" aria-label="Graph name">
+    </div>
     <span class="badge" id="graph-stats">0 nodes</span>
   </div>
 
-  <div class="actions">
-    <button class="icon-btn" id="btn-templates" title="Start from a template">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
-    </button>
-    <button class="icon-btn wide" id="btn-library" title="Saved agents — open, save current, delete" aria-label="Saved agents library">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="5" rx="1.2"/><path d="M5.5 9v9.5a1.5 1.5 0 001.5 1.5h10a1.5 1.5 0 001.5-1.5V9"/><path d="M10 13.5h4"/></svg>
-      <span>Library</span>
-    </button>
-    <button class="icon-btn wide" id="btn-trails" title="Run trails — read-only look at research run evidence (serve.py only)" aria-label="Run trails">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="18.5" r="1.8"/><circle cx="11" cy="12.7" r="1.8"/><circle cx="16.5" cy="6.9" r="1.8"/><path d="M7 17l3-3.1 4.5-5.8" opacity="0.55"/></svg>
-      <span>Trails</span>
-    </button>
-    <button class="icon-btn" id="btn-state" title="State schema">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
-    </button>
-    <button class="icon-btn" id="btn-tidy" title="Auto-arrange nodes">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="4" width="6.5" height="5" rx="1.4"/><rect x="14" y="4" width="6.5" height="5" rx="1.4"/><rect x="8.75" y="15" width="6.5" height="5" rx="1.4"/><path d="M6.75 9v3h10.5V9M12 12v3"/></svg>
-    </button>
-    <button class="icon-btn wide" id="btn-import" title="Upload graph JSON (open a local file)" aria-label="Upload graph JSON">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/>
+  <div class="actions" role="toolbar" aria-label="Graph tools">
+    <div class="action-cluster nav-cluster" role="group" aria-label="Workspace">
+      <button class="icon-btn wide" id="btn-library" title="Saved agents — open, save current, delete" aria-label="Saved agents library">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="5" rx="1.2"/><path d="M5.5 9v9.5a1.5 1.5 0 001.5 1.5h10a1.5 1.5 0 001.5-1.5V9"/><path d="M10 13.5h4"/></svg>
+        <span>Library</span>
+      </button>
+      <button class="icon-btn wide" id="btn-trails" title="Run trails — read-only look at research run evidence (serve.py only)" aria-label="Run trails">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="18.5" r="1.8"/><circle cx="11" cy="12.7" r="1.8"/><circle cx="16.5" cy="6.9" r="1.8"/><path d="M7 17l3-3.1 4.5-5.8" opacity="0.55"/></svg>
+        <span>Trails</span>
+      </button>
+      <button class="icon-btn wide" id="btn-departments" title="Agent departments — the agent library grouped by department" aria-label="Agent departments">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="4.5" rx="1.1"/><rect x="3.5" y="16" width="6" height="4.5" rx="1.1"/><rect x="14.5" y="16" width="6" height="4.5" rx="1.1"/><path d="M12 8v4M6.5 16v-2.5h11V16"/></svg>
+        <span>Departments</span>
+      </button>
+    </div>
+    <span class="actions-sep" aria-hidden="true"></span>
+    <div class="action-cluster file-cluster" role="group" aria-label="Templates and files">
+      <button class="icon-btn wide" id="btn-templates" title="Start from a template" aria-label="Templates">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+        <span>Templates</span>
+      </button>
+      <button class="icon-btn wide" id="btn-import" title="Upload graph JSON (open a local file)" aria-label="Upload graph JSON">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/>
 <path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
-      <span>Import</span>
-    </button>
-    <button class="icon-btn" id="btn-export" title="Download JSON / Python / run instructions" aria-label="Download JSON, a Python skeleton, or run instructions">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
-    </button>
-    <span class="actions-sep"></span>
-    <button class="btn ghost" id="btn-copilot" title="Ask the graph copilot (proposes tool calls before applying)">
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.5 4.2 4.2 1.5-4.2 1.5L12 15l-1.5-4.3L6.3 9.2l4.2-1.5z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
-      <span>Copilot</span>
-    </button>
-    <button class="btn ghost" id="btn-validate" title="Check the graph">Validate</button>
-    <button class="btn primary" id="btn-run" title="Walk the graph (mock execution)">
-      <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5z"></path></svg>
-      <span>Run</span>
-    </button>
+        <span>Import</span>
+      </button>
+      <button class="icon-btn wide" id="btn-export" title="Download JSON / Python / run instructions" aria-label="Download JSON, a Python skeleton, or run instructions">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
+        <span>Download</span>
+      </button>
+      <button class="icon-btn wide" id="btn-save-back" title="Write changes back to the served finance graph" aria-label="Save back to served finance graph" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><path d="M8 20v-6h8v6"/></svg>
+        <span>Save back</span>
+      </button>
+    </div>
+    <span class="actions-sep" aria-hidden="true"></span>
+    <div class="action-cluster tools-cluster" role="group" aria-label="Graph tools and run">
+      <button class="icon-btn wide" id="btn-state" title="State schema" aria-label="State schema">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
+        <span>State</span>
+      </button>
+      <button class="icon-btn wide" id="btn-tidy" title="Auto-arrange nodes" aria-label="Tidy layout">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="4" width="6.5" height="5" rx="1.4"/><rect x="14" y="4" width="6.5" height="5" rx="1.4"/><rect x="8.75" y="15" width="6.5" height="5" rx="1.4"/><path d="M6.75 9v3h10.5V9M12 12v3"/></svg>
+        <span>Tidy</span>
+      </button>
+      <button class="btn ghost" id="btn-validate" title="Check the graph">Validate</button>
+      <button class="btn ghost" id="btn-copilot" title="Ask the graph copilot (proposes tool calls before applying)">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.5 4.2 4.2 1.5-4.2 1.5L12 15l-1.5-4.3L6.3 9.2l4.2-1.5z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+        <span>Copilot</span>
+      </button>
+      <button class="btn primary" id="btn-run" title="Walk the graph (mock execution)">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5z"></path></svg>
+        <span>Run</span>
+      </button>
+    </div>
     <input type="file" id="file-import" accept="application/json,.json" hidden>
   </div>
 </header>
@@ -87,9 +109,12 @@
     </div>
     <div class="palette-list" id="palette-list"></div>
     <div class="palette-foot">
-      <p><b>Connect</b> drag from a port (right) to a port (left).</p>
-      <p><b>Binding</b> shift-drag for a dashed resource edge.</p>
-      <p><b>Keys</b> delete removes selection, esc cancels.</p>
+      <details class="palette-help">
+        <summary>Canvas tips</summary>
+        <p><b>Connect</b> drag from a right port to a left port.</p>
+        <p><b>Binding</b> shift-drag for a dashed resource edge.</p>
+        <p><b>Keys</b> Delete removes selection; Esc cancels.</p>
+      </details>
       <button class="btn tiny ghost" id="btn-reset">Reset demo</button>
     </div>
   </aside>
@@ -125,11 +150,12 @@
           <div class="console-tabs">
             <button class="console-tab active" data-ctab="log">Execution</button>
             <button class="console-tab" data-ctab="chat">Chat</button>
+            <button class="console-tab" data-ctab="runs">Runs</button>
           </div>
         </div>
         <div class="console-actions">
-          <button class="btn tiny ghost" id="btn-console-clear">Clear</button>
-          <button class="icon-btn" id="btn-console-toggle" title="Toggle panel">
+          <button class="btn tiny ghost console-clear" id="btn-console-clear" title="Clear execution log" aria-label="Clear execution log">Clear</button>
+          <button class="icon-btn console-toggle" id="btn-console-toggle" title="Collapse console panel" aria-label="Collapse console panel" aria-expanded="true">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 14l6-6 6 6"></path></svg>
           </button>
         </div>
@@ -142,6 +168,7 @@
           <button class="btn primary sm" id="chat-send">Send</button>
         </div>
       </div>
+      <div class="runs-body" id="runs-body" hidden></div>
       <div class="pause-bar" id="pause-bar" hidden>
         <div class="review-body" id="review-body" hidden></div>
         <div class="pause-row">
@@ -165,20 +192,24 @@
     </div>
     <div class="copilot-head-actions">
       <button class="btn ghost sm" id="copilot-undo" type="button" disabled title="Undo the last applied proposal">Undo</button>
-      <button class="icon-btn" id="copilot-close" type="button" title="Close copilot">&times;</button>
+      <span class="cp-head-sep" aria-hidden="true"></span>
+      <button class="icon-btn" id="copilot-close" type="button" title="Close copilot" aria-label="Close copilot">&times;</button>
     </div>
   </header>
   <div class="copilot-modelbar">
-    <label for="copilot-model">Planner</label>
-    <select id="copilot-model" aria-label="Copilot planner">
+    <label for="copilot-model">Model</label>
+    <select id="copilot-model" aria-label="Copilot model">
       <option value="rules">Rules (offline)</option>
     </select>
     <span class="cp-model-status" id="copilot-model-status">checking local models...</span>
   </div>
   <div class="copilot-log" id="copilot-log">
     <div class="copilot-help">
-      <p>Ask for a graph change in plain words. The planner maps it to the studio's own tools, you see the calls, and applying them is one click.</p>
-      <p class="muted small">Model mode calls your local Ollama daemon through <code>serve.py</code>; no request leaves this machine. Rules mode works offline from <code>file://</code>.</p>
+      <p>Ask for a graph change in plain words. The copilot proposes the tool calls first; nothing changes until you press Apply.</p>
+      <details class="copilot-help-details">
+        <summary>How local models work</summary>
+        <p>Model mode calls your local Ollama daemon through <code>serve.py</code>; no request leaves this machine. Rules mode works offline from <code>file://</code>.</p>
+      </details>
     </div>
   </div>
   <div class="copilot-diag" id="copilot-diag" aria-live="polite"></div>
@@ -192,9 +223,12 @@
   </div>
   <form class="copilot-compose" id="copilot-form">
     <input id="copilot-input" placeholder='e.g. "Add a router after Classifier"' autocomplete="off" aria-label="Copilot request">
-    <button class="btn primary sm" id="copilot-send" type="submit">Plan</button>
+    <button class="btn sm" id="copilot-send" type="submit" title="Ask the copilot to propose tool calls; nothing is applied yet">Plan</button>
   </form>
-  <div class="copilot-foot">tools: add_node, connect, add_channel, set_breakpoint, rename, delete_node, load_template, tidy, validate</div>
+  <details class="copilot-foot">
+    <summary>Tools the copilot can call</summary>
+    <span>add_node, connect, add_channel, set_breakpoint, rename, delete_node, load_template, tidy, validate</span>
+  </details>
 </aside>
 
 <div class="modal" id="modal" hidden>
@@ -232,6 +266,7 @@
       <button class="icon-btn" id="templates-close" title="Close">&times;</button>
     </div>
     <p class="templates-sub">Each template is a starting shape, not a finished agent. Node bodies stay stubs in the exported code.</p>
+    <p class="templates-warning">Loading a template replaces the graph on the canvas. Save the current agent first if you want to keep it.</p>
     <div class="template-grid" id="template-grid"></div>
   </div>
 </div>
@@ -241,7 +276,7 @@
     <div class="modal-head">
       <div>
         <div class="modal-title">Saved agents</div>
-        <div class="modal-sub">Snapshots live in this browser; each row can also become a JSON file</div>
+        <div class="modal-sub">Snapshots live in this browser; double-click a row to open it for editing, or use its buttons</div>
       </div>
       <button class="icon-btn" id="library-close" title="Close">&times;</button>
     </div>
@@ -264,9 +299,25 @@
       </div>
       <button class="icon-btn" id="trails-close" title="Close">&times;</button>
     </div>
-    <div id="trails-body" style="padding:6px 14px 12px;overflow-y:auto;max-height:52vh"></div>
+    <div id="trails-body"></div>
     <div class="modal-foot">
       <span class="muted small">Reads /agents/runs on serve.py (AGENTS_RUNS_DIR); nothing here writes.</span>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="departments-modal" hidden>
+  <div class="modal-card departments-card" role="dialog" aria-modal="true" aria-label="Agent departments">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Departments</div>
+        <div class="modal-sub">The agent library grouped by the department each definition declares</div>
+      </div>
+      <button class="icon-btn" id="departments-close" title="Close">&times;</button>
+    </div>
+    <div id="departments-body"></div>
+    <div class="modal-foot">
+      <span class="muted small">Reads /components/agents on serve.py (AGENTS_COMPONENTS_DIR); Add to canvas seeds a node in this graph.</span>
     </div>
   </div>
 </div>
@@ -275,7 +326,7 @@
 
 <script src="src/core/util.js?v=2"></script>
 <script src="src/core/http.js?v=2"></script>
-<script src="src/core/dom.js?v=2"></script>
+<script src="src/core/dom.js?v=5"></script>
 <script src="src/core/store.js?v=2"></script>
 <script src="src/domain/schema.js?v=2"></script>
 <script src="src/domain/vocabulary.js?v=2"></script>
@@ -284,33 +335,37 @@
 <script src="src/domain/exporter.js?v=2"></script>
 <script src="src/domain/validate.js?v=2"></script>
 <script src="src/domain/layout.js?v=2"></script>
+<script src="src/domain/departments.js?v=3"></script>
 <script src="src/domain/mutations.js?v=2"></script>
 <script src="src/engine/decider.js?v=2"></script>
-<script src="src/engine/mock.js?v=2"></script>
-<script src="src/engine/run.js?v=2"></script>
+<script src="src/engine/mock.js?v=4"></script>
+<script src="src/engine/trace.js?v=6"></script>
+<script src="src/engine/run.js?v=6"></script>
 <script src="src/ui/icons.js?v=2"></script>
-<script src="src/ui/canvas.js?v=2"></script>
+<script src="src/ui/canvas.js?v=3"></script>
 <script src="src/ui/render.js?v=2"></script>
 <script src="src/ui/view.js?v=2"></script>
-<script src="src/ui/inspector.js?v=2"></script>
+<script src="src/ui/inspector.js?v=3"></script>
 <script src="src/ui/drag.js?v=2"></script>
 <script src="src/ui/palette.js?v=2"></script>
-<script src="src/ui/console.js?v=2"></script>
-<script src="src/ui/chat.js?v=2"></script>
+<script src="src/ui/console.js?v=5"></script>
+<script src="src/ui/chat.js?v=5"></script>
 <script src="src/ui/review.js?v=2"></script>
 <script src="src/ui/modal.js?v=2"></script>
 <script src="src/ui/export-modal.js?v=2"></script>
 <script src="src/ui/overlay.js?v=2"></script>
 <script src="src/ui/chrome.js?v=2"></script>
-<script src="src/features/resources.js?v=2"></script>
-<script src="src/features/templates.js?v=2"></script>
-<script src="src/features/library.js?v=2"></script>
-<script src="src/features/trails.js?v=2"></script>
+<script src="src/features/served-graph.js?v=1"></script>
+<script src="src/features/resources.js?v=6"></script>
+<script src="src/features/departments.js?v=4"></script>
+<script src="src/features/templates.js?v=3"></script>
+<script src="src/features/library.js?v=4"></script>
+<script src="src/features/trails.js?v=3"></script>
 <script src="src/features/copilot/tools.js?v=2"></script>
 <script src="src/features/copilot/planner-rules.js?v=2"></script>
 <script src="src/features/copilot/prompt.js?v=2"></script>
 <script src="src/features/copilot/planner-model.js?v=2"></script>
-<script src="src/features/copilot/drawer.js?v=2"></script>
-<script src="src/main.js?v=2"></script>
+<script src="src/features/copilot/drawer.js?v=3"></script>
+<script src="src/main.js?v=5"></script>
 </body>
 </html>

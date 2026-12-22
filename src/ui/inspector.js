@@ -66,6 +66,18 @@
     if (fitBtn) fitBtn.addEventListener('click', fitView);
     const stateBtn = dom.inspectorEl.querySelector('#btn-edit-state');
     if (stateBtn) stateBtn.addEventListener('click', () => setSelection('state', null));
+    const addChBtn = dom.inspectorEl.querySelector('#btn-add-channel');
+    if (addChBtn) addChBtn.addEventListener('click', () => {
+      addChannel();
+      setSelection('state', null);
+      saveStateSoon();
+    });
+  }
+
+  function addChannel() {
+    let n = state.schema.length + 1;
+    while (state.schema.some((c) => c.key === `field_${n}`)) n += 1;
+    state.schema.push({ key: `field_${n}`, type: 'str', reducer: null });
   }
 
   function overviewHtml() {
@@ -85,10 +97,16 @@
       <div class="stat"><b>${flow}</b><span>edges</span></div>
       <div class="stat"><b>${bind}</b><span>bindings</span></div>
     </div>
-    <div class="insp-section-title">State channels</div>
+    <div class="insp-section-head">
+      <div class="insp-section-title">State channels</div>
+      <button class="btn tiny ghost" id="btn-add-channel" type="button" title="Add a state channel and open its settings">+ Channel</button>
+    </div>
     <div class="state-chips" style="margin-bottom:10px">${channels}</div>
-    <button class="btn tiny ghost" id="btn-edit-state" style="margin-bottom:16px">Edit schema</button>
-    <div class="legend">${legend}</div>
+    <div class="state-actions"><button class="btn tiny ghost" id="btn-edit-state" type="button">Edit schema</button></div>
+    <details class="legend">
+      <summary>Node types <span class="legend-count">${Object.keys(NODE_TYPES).length}</span></summary>
+      <div class="legend-list">${legend}</div>
+    </details>
     <div class="insp-foot"><button class="btn ghost full" id="btn-fit">Fit graph to view</button></div>
   </div>`;
   }
@@ -251,9 +269,7 @@
     });
     const add = dom.inspectorEl.querySelector('#add-channel');
     if (add) add.addEventListener('click', () => {
-      let n = state.schema.length + 1;
-      while (state.schema.some((c) => c.key === `field_${n}`)) n += 1;
-      state.schema.push({ key: `field_${n}`, type: 'str', reducer: null });
+      addChannel();
       renderInspector();
       saveStateSoon();
     });
@@ -282,7 +298,7 @@
       </div>
       <div class="insp-foot insp-actions">
         <button class="btn ghost" id="dup-node" type="button">Duplicate</button>
-        <button class="btn danger ghost" id="del-node" type="button">Delete</button>
+        <button class="btn danger" id="del-node" type="button">Delete</button>
       </div>
     </div>`;
   }
@@ -434,7 +450,7 @@
     <div class="insp-body">
       <div class="field"><span class="field-label">Kind</span><div class="muted">${edge.kind === 'resource' ? 'resource binding (not executed)' : 'execution flow'}</div></div>
       ${label ? `<div class="field"><span class="field-label">${edge.kind === 'resource' ? 'Label' : 'Condition'}</span><div class="muted">${esc(label)}</div></div>` : ''}
-      <div class="insp-foot"><button class="btn danger ghost full" id="del-edge" type="button">Delete connection</button></div>
+      <div class="insp-foot"><button class="btn danger full" id="del-edge" type="button">Delete connection</button></div>
     </div>`;
   }
 

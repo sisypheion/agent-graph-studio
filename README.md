@@ -81,10 +81,20 @@ is the planned follow-up.
 - **Saved agents** — the archive-box button opens a picker over named graph
   snapshots stored in this browser (one `localStorage` key for the library): "Save
   current agent" snapshots the graph under its name (saving again after edits
-  asks to replace), each row opens onto the canvas, and per-row Download /
-  Delete give the durable file copy or cleanup. Snapshots carry the graph,
-  schema and breakpoints — not run outputs, which stay in the autosave's step
-  history only.
+  asks to replace), each row opens onto the canvas (click Open or double-click
+  the row) for editing, and per-row Download / Delete give the durable file copy
+  or cleanup. Snapshots carry the graph, schema and breakpoints — not run
+  outputs, which stay in the autosave's step history only.
+- **Designs** — saved snapshots and the served finance graphs (`GET
+  /components/subgraphs`; one design loads from `GET /components/subgraphs/<name>`)
+  appear together in the palette's Designs group. Double-click a card or press its
+  Open button to load that design onto the canvas for editing; dragging a card
+  onto the canvas still adds it as a subgraph node. When a served finance design
+  is open, the top bar shows **Save back**, which confirms and overwrites that
+  design's `*.graph.json` file atomically through
+  `POST /components/subgraphs/<name>` (listed designs only; unknown or traversal
+  names 404). Served designs can also still be saved to the browser library or
+  downloaded.
 - **Run trails** — the trails button in the top bar opens a read-only look at
   the research department's run evidence (served mode only). `GET /agents/runs`
   lists the graphs under the runs root (one `{graph, runs, last}` row per
@@ -98,6 +108,16 @@ is the planned follow-up.
   trace_calls; clicking a run unfolds its per-call trace lines and an aborted
   row shows its record. Missing or unknown fields read "unknown", never an
   invented value; nothing in the panel writes to disk.
+- **Departments** — the departments button in the top bar opens a view of the
+  agent library grouped by the `department` each definition declares. Each
+  section shows its agent count and, per agent, name, id, role, model, tools and
+  max iterations, with an "Add to canvas" action on parseable rows. The palette's
+  Agents group uses the same grouping so both views agree. Add a department by
+  adding `"department": "<name>"` to an agent JSON under `components/agents/`
+  (names are normalized to lowercase dash-separated slugs, and a definition with
+  no department or an unreadable file lands under "Unassigned" rather than being
+  dropped). Served mode reads `/components/agents`; `file://` shows the same
+  explanatory hint as the palette.
 - **Persistence** — the canvas autosaves to `localStorage` on every edit and
   reloads on boot; Reset restores the demo graph and clears the autosave (the
   saved-agents library is not touched). Browser-scoped: graphs opened from
@@ -153,7 +173,7 @@ There are two planners, chosen in the drawer's **Planner** selector:
 ### Running model mode
 
 ```bash
-git clone https://github.com/seananigans/agent-graph-studio && cd agent-graph-studio
+git clone https://github.com/sisypheion/agent-graph-studio && cd agent-graph-studio
 python3 serve.py                 # http://127.0.0.1:8770/
 python3 serve.py --port 9000     # optional
 ```

@@ -32,7 +32,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted-2);
+  color: var(--muted);
   margin-bottom: 5px;
 }
 .field input[type="text"],
@@ -40,14 +40,15 @@
 .field select,
 .field textarea {
   width: 100%;
-  background: #0c1018;
-  border: 1px solid var(--border-2);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
   border-radius: 8px;
   color: var(--text);
   font-size: 12px;
   padding: 7px 9px;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
+.field input:hover, .field select:hover, .field textarea:hover { border-color: #4a5872; }
 .field textarea { resize: vertical; min-height: 64px; line-height: 1.5; font-family: var(--mono); font-size: 11px; }
 .field input:focus, .field select:focus, .field textarea:focus {
   outline: none;
@@ -85,8 +86,8 @@
 }
 .route-edit input {
   width: 100%;
-  background: #0c1018;
-  border: 1px solid var(--border-2);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
   border-radius: 7px;
   color: var(--text);
   font-size: 11px;
@@ -111,7 +112,7 @@
 /* ---------- inspector empty state ---------- */
 .overview { padding: 16px; }
 .overview-title { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
-.overview-sub { font-size: 11.5px; color: var(--muted-2); line-height: 1.5; margin-bottom: 16px; }
+.overview-sub { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-bottom: 16px; }
 .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
 .stat {
   border: 1px solid var(--border);
@@ -121,10 +122,41 @@
 }
 .stat b { display: block; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
 .stat span { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted-2); }
-.legend { display: flex; flex-direction: column; gap: 7px; }
+.legend {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-2);
+  padding: 0 10px;
+}
+.legend summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  padding: 8px 0;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+}
+.legend-count {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.legend-list { display: flex; flex-direction: column; gap: 7px; padding: 2px 0 10px; }
 .legend-row { display: flex; align-items: center; gap: 9px; font-size: 11.5px; color: var(--muted); }
 .legend-dot { width: 8px; height: 8px; border-radius: 3px; background: var(--c); flex: none; }
-.legend-desc { margin-left: auto; font-size: 10px; color: var(--muted-2); }
+.legend-desc { margin-left: auto; font-size: 10px; color: var(--muted-2); text-align: right; }
 
 
 /* inspector: schema, toggle, output */
@@ -133,15 +165,18 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted-2);
+  color: var(--muted);
   margin: 16px 0 7px;
 }
+.insp-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 7px; }
+.insp-section-head .insp-section-title { margin: 0; }
+.state-actions { display: flex; align-items: center; gap: 6px; margin-bottom: 16px; }
 .schema-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .schema-row { display: grid; grid-template-columns: 1fr 72px 96px 22px; gap: 5px; align-items: center; }
 .schema-row input, .schema-row select {
   width: 100%;
-  background: #0c1018;
-  border: 1px solid var(--border-2);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
   border-radius: 7px;
   color: var(--text);
   font-size: 11px;
@@ -163,23 +198,35 @@
 .schema-row button:hover { color: var(--red); background: rgba(248, 113, 113, 0.08); }
 .schema-row.pinned input, .schema-row.pinned select { opacity: 0.72; }
 .schema-row.pinned button { visibility: hidden; }
-.state-note { font-size: 10.5px; color: var(--muted-2); line-height: 1.5; margin: 10px 0 0; }
+.state-note { font-size: 10.5px; color: var(--muted-2); line-height: 1.55; margin: 10px 0 0; }
 /* WHY the node type exists: shown under the inspector header for every node. */
-.purpose-note { font-size: 10.5px; color: var(--muted-2); line-height: 1.5; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
+.purpose-note { font-size: 10.5px; color: var(--muted); line-height: 1.55; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
 .state-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .state-chip {
   font-family: var(--mono);
   font-size: 10px;
-  color: #9fb0d8;
-  border: 1px solid rgba(124, 140, 255, 0.22);
-  background: rgba(124, 140, 255, 0.07);
+  color: #c0cde8;
+  border: 1px solid rgba(124, 140, 255, 0.36);
+  background: rgba(124, 140, 255, 0.13);
   border-radius: 6px;
   padding: 2px 7px;
 }
-.state-chip small { color: var(--muted-2); }
+.state-chip small { color: var(--muted); }
 
-.toggle-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none; }
-.toggle-row input { width: 13px; height: 13px; accent-color: var(--accent); }
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.toggle-row input { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
 
 .output-block { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--border); }
 .output-pre {
@@ -199,8 +246,10 @@
 }
 .output-empty { font-size: 10.5px; color: var(--muted-2); }
 
-.field-hint { display: block; margin-top: 5px; font-size: 9.5px; line-height: 1.45; color: var(--muted-2); }
+.field-hint { display: block; margin-top: 5px; font-size: 10px; line-height: 1.5; color: var(--muted-2); }
 .insp-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
 .insp-actions .btn { width: 100%; justify-content: center; }
+.insp-actions .btn.danger { background: rgba(248, 113, 113, 0.16); border-color: rgba(248, 113, 113, 0.55); }
+.insp-actions .btn.danger:hover { background: rgba(248, 113, 113, 0.26); border-color: var(--red); }
 .state-note { margin: 0 0 10px; font-size: 10px; line-height: 1.5; color: var(--muted); }
 .schema-row button:disabled { opacity: 0.3; cursor: default; }

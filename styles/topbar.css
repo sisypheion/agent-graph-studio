@@ -26,41 +26,80 @@
 .brand-text span { font-size: 10.5px; color: var(--muted-2); }
 
 .project { display: flex; align-items: center; gap: 10px; flex: none; }
+.graph-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 222px;
+  padding: 0 8px 0 9px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  color: var(--muted-2);
+  transition: border-color 0.12s, box-shadow 0.12s, color 0.12s;
+}
+.graph-field:hover { border-color: #46546d; color: var(--muted); }
+.graph-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent-2); }
+.graph-field svg { flex: none; width: 13px; height: 13px; }
 .graph-name {
-  width: 190px;
+  width: 100%;
+  min-width: 0;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 0;
+  border-radius: 0;
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
-  padding: 6px 9px;
+  padding: 6px 0;
 }
-.graph-name:hover { border-color: var(--border-2); }
-.graph-name:focus { outline: none; border-color: var(--accent); background: var(--bg-2); }
+.graph-name:focus { outline: none; }
 
 .badge {
   font-size: 10px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  letter-spacing: 0.05em;
+  color: var(--text);
+  background: var(--panel-2);
   border: 1px solid var(--border-2);
   border-radius: 99px;
-  padding: 3px 9px;
+  padding: 4px 9px;
   white-space: nowrap;
 }
 
-.actions { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+.actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.action-cluster { display: flex; align-items: center; gap: 2px; }
+.action-cluster.nav-cluster {
+  padding: 2px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.actions .icon-btn { color: var(--muted); }
+.actions .icon-btn:hover { color: var(--text); }
+.actions .icon-btn.wide { height: 28px; }
+.actions .btn.ghost { color: var(--muted); }
+.actions .btn.ghost:hover { color: var(--text); }
+.actions-sep { width: 1px; height: 22px; background: var(--border); margin: 0 1px; flex: none; }
+#btn-save-back { color: var(--accent-2); }
+#btn-save-back:hover { background: rgba(109, 124, 255, 0.16); color: var(--text); }
 
-
-.actions-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
-
+@media (max-width: 1500px) {
+  /* labeled top-bar buttons collapse back to icons before the header overflows */
+  .actions .icon-btn.wide { width: 28px; padding: 0; grid-auto-flow: row; }
+  .actions .icon-btn.wide > span { display: none; }
+}
 @media (max-width: 1180px) {
   .layout { grid-template-columns: 208px minmax(0, 1fr) 290px; }
-  .graph-name { width: 150px; }
-  /* the three labeled evidence buttons collapse back to icons when the
-     header is tight: same affordances, no added overflow under 1180px */
-  #btn-library, #btn-trails, #btn-import { width: 28px; padding: 0; grid-auto-flow: row; }
-  #btn-library > span, #btn-trails > span, #btn-import > span { display: none; }
+  .graph-field { width: 164px; }
+}
+@media (max-width: 980px) {
+  .topbar { gap: 10px; padding: 0 10px; }
+  .brand-text { display: none; }
+  .graph-field { width: 126px; }
+  .actions { gap: 3px; }
+  .action-cluster { gap: 0; }
+  .actions-sep { margin: 0; }
+  .actions .btn { padding-left: 8px; padding-right: 8px; }
 }
 

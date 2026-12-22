@@ -66,7 +66,7 @@
       consoleUi.toast('Stop the running graph first', true);
       return;
     }
-    if (!confirm(`Open "${entry.name}" from saved agents? This replaces the graph on the canvas.`)) return;
+    if (!confirm(`Open "${entry.name}" in the editor? This replaces the graph on the canvas.`)) return;
     const graph = normalizeGraph(entry.snapshot);
     if (!graph) {
       consoleUi.toast('This saved snapshot could not be normalized', true);
@@ -110,19 +110,23 @@
     if (!list) return;
     const entries = libraryAll().slice().sort((a, b) => b.savedAt - a.savedAt);
     if (!entries.length) {
-      list.innerHTML = '<p class="library-empty">No saved agents yet. "Save current agent" keeps a named snapshot in this browser; the per-row Download button keeps the durable file copy.</p>';
+      list.innerHTML = `<div class="library-empty library-empty-panel">
+        <div class="library-empty-title">No saved agents yet</div>
+        <p>Save the current graph as a named snapshot in this browser. Each saved row's Download button also keeps a durable JSON file.</p>
+        <button type="button" class="btn primary" data-lib-save-empty>Save current agent</button>
+      </div>`;
       return;
     }
     list.innerHTML = entries.map((e) => {
       const snap = e.snapshot || {};
       return `
-      <div class="library-row">
+      <div class="library-row" data-lib-row="${esc(e.id)}" title="Double-click to open in the editor">
         <div class="library-info">
           <b>${esc(snap.name || e.name || 'Untitled graph')}</b>
           <span class="library-meta">${Array.isArray(snap.nodes) ? snap.nodes.length : 0} nodes &middot; ${Array.isArray(snap.edges) ? snap.edges.length : 0} edges &middot; saved ${libraryAge(e.savedAt)}</span>
         </div>
         <div class="library-actions">
-          <button class="btn tiny ghost" data-lib-open="${esc(e.id)}">Open</button>
+          <button class="btn tiny ghost" data-lib-open="${esc(e.id)}" title="Open in the editor (replaces the graph on the canvas)">Open</button>
           <button class="btn tiny ghost" data-lib-download="${esc(e.id)}">Download</button>
           <button class="btn tiny danger" data-lib-delete="${esc(e.id)}">Delete</button>
         </div>
@@ -151,12 +155,18 @@
     document.getElementById('library-save').addEventListener('click', saveToLibrary);
     document.getElementById('library-close').addEventListener('click', closeLibrary);
     document.getElementById('library-list').addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-lib-save-empty]')) return saveToLibrary();
       const openBtn = ev.target.closest('[data-lib-open]');
       if (openBtn) return openLibraryGraph(openBtn.dataset.libOpen);
       const dlBtn = ev.target.closest('[data-lib-download]');
       if (dlBtn) return downloadFromLibrary(dlBtn.dataset.libDownload);
       const delBtn = ev.target.closest('[data-lib-delete]');
       if (delBtn) deleteFromLibrary(delBtn.dataset.libDelete);
+    });
+    document.getElementById('library-list').addEventListener('dblclick', (ev) => {
+      if (ev.target.closest && ev.target.closest('button')) return;
+      const row = ev.target.closest && ev.target.closest('[data-lib-row]');
+      if (row) openLibraryGraph(row.dataset.libRow);
     });
     const modal = libraryModal();
     modalUi.bindDismiss(modal, closeLibrary);

@@ -28,18 +28,18 @@
         if (/classif|intent|route/.test(title)) {
           const category = /bill|invoice|charge|refund|payment/i.test(input) ? 'billing'
             : /error|bug|crash|api|technical/i.test(input) ? 'technical' : 'other';
-          return { category, text: `category=${category}`, usage: { input_tokens: 48, output_tokens: 3 } };
+          return { category, text: `category=${category}`, usage: { input_tokens: 48, output_tokens: 3, mock: true } };
         }
         if (/intake/.test(title)) {
           const text = `intake: ${input.slice(0, 120)}`;
-          return { intake: `Customer asks: ${input.slice(0, 120)}`, text, usage: { input_tokens: 132, output_tokens: 28 } };
+          return { intake: `Customer asks: ${input.slice(0, 120)}`, text, usage: { input_tokens: 132, output_tokens: 28, mock: true } };
         }
         if (/draft|reply|write|synth|revise/.test(title)) {
           const text = /revise|rewrite/i.test(input) ? chatReply('revise') : chatReply(input);
-          return { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 214, output_tokens: 64 } };
+          return { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 214, output_tokens: 64, mock: true } };
         }
         const text = `Model output for: ${input.slice(0, 80)}`;
-        return { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 96, output_tokens: 24 } };
+        return { messages: [{ role: 'assistant', content: text }], text, usage: { input_tokens: 96, output_tokens: 24, mock: true } };
       }
       case 'agent': {
         const tool = (node.config.tools || [])[0] || 'web_search';

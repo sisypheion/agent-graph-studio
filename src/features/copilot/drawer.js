@@ -421,12 +421,21 @@
     copilotEl.hidden = true;
   }
 
+  function friendlyModelName(name) {
+    const raw = String(name || '').trim();
+    if (!raw) return 'model';
+    const [base, tag] = raw.split(':');
+    const family = base.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+    const variant = tag ? ` \u00b7 ${tag.replace(/[-_]+/g, ' ')}` : '';
+    return `${family}${variant}`;
+  }
+
   function updateCopilotMode() {
     const badge = document.getElementById('copilot-mode-badge');
     const select = document.getElementById('copilot-model');
     if (!badge || !select) return;
     copilotModelName = select.value || 'rules';
-    badge.textContent = copilotModelName === 'rules' ? 'rules' : 'local model';
+    badge.textContent = copilotModelName === 'rules' ? 'offline rules' : 'local model';
     localStorage.setItem(COPILOT_MODEL_KEY, copilotModelName);
   }
 
@@ -445,7 +454,7 @@
       select.value = 'rules';
       copilotModelName = 'rules';
       const badge = document.getElementById('copilot-mode-badge');
-      if (badge) badge.textContent = 'rules';
+      if (badge) badge.textContent = 'offline rules';
       setCopilotStatus('open via serve.py for local models', 'err');
       return;
     }
@@ -454,8 +463,9 @@
     const saved = localStorage.getItem(COPILOT_MODEL_KEY);
     const options = ['<option value="rules">Rules (offline)</option>'].concat(
       models.map((m) => {
-        const label = [m.name, m.parameter_size, m.quantization].filter(Boolean).join(' · ');
-        return `<option value="${esc(m.name)}">${esc(label)}</option>`;
+        const detail = m.parameter_size && !String(m.name).includes(m.parameter_size) ? ` (${m.parameter_size})` : '';
+        const label = `${friendlyModelName(m.name)}${detail}`;
+        return `<option value="${esc(m.name)}" title="${esc(m.name)}">${esc(label)}</option>`;
       })
     );
     select.innerHTML = options.join('');

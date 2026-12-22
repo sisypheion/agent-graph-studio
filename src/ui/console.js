@@ -54,6 +54,7 @@
   }
 
   function clearConsole() {
+    if (state.consoleTab === 'runs') return;
     if (state.consoleTab === 'chat') {
       state.chat = [];
       AGS.ui.chat.renderChat();

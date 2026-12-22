@@ -4,7 +4,7 @@
   AGS.features = AGS.features || {};
 
   const { esc } = AGS.core.util;
-  const { saveStateSoon } = AGS.core.store;
+  const { state, saveStateSoon } = AGS.core.store;
   const { mkNode, seedGraph } = AGS.domain.graph;
   const consoleUi = AGS.ui.console;
   const modalUi = AGS.ui.modal;
@@ -219,8 +219,8 @@
   function openTemplates() {
     const grid = document.getElementById('template-grid');
     grid.innerHTML = templateList().map((t) => `
-      <button class="template-card" data-template="${t.id}">
-        <h3>${esc(t.title)}</h3>
+      <button class="template-card" data-template="${esc(t.id)}" type="button">
+        <div class="template-card-head"><h3>${esc(t.title)}</h3><span class="template-cta">Use template &rarr;</span></div>
         <p>${esc(t.desc)}</p>
         <div class="template-meta">${esc(t.meta)}</div>
       </button>`).join('');
@@ -234,6 +234,7 @@
   function loadTemplate(id) {
     const tpl = templateList().find((t) => t.id === id);
     if (!tpl) return;
+    if (state.nodes.length && !confirm(`Load "${tpl.title}"? This replaces the current graph (${state.nodes.length} node${state.nodes.length === 1 ? '' : 's'}).`)) return;
     fx.applyGraph(tpl.graph());
     closeTemplates();
     consoleUi.openConsole();

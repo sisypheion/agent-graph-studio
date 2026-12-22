@@ -4,9 +4,11 @@
   AGS.features = AGS.features || {};
 
   const { esc } = AGS.core.util;
+  const { state } = AGS.core.store;
   const { NODE_TYPES } = AGS.domain.vocabulary;
   const { addNodeWith } = AGS.domain.mutations;
-  const { templateBindingsFor } = AGS.domain.graph;
+  const { templateBindingsFor, normalizeGraph } = AGS.domain.graph;
+  const servedGraph = AGS.features.servedGraph;
   const ICONS = AGS.ui.icons;
   const paletteUi = AGS.ui.palette;
   const consoleUi = AGS.ui.console;
@@ -14,6 +16,8 @@
 
   let fx = {
     libraryAll() { return []; },
+    openLibraryGraph() {},
+    applyGraph() {},
   };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
 
@@ -45,6 +49,46 @@
     });
     consoleUi.toast(`Added subgraph node ${graph}`);
     return node;
+  }
+
+  async function openServedSubgraph(name) {
+    const graphName = String(name || '').trim();
+    if (!graphName) return;
+    if (state.running) {
+      consoleUi.toast('Stop the running graph first', true);
+      return;
+    }
+    if (!confirm(`Open "${graphName}" in the editor? This replaces the graph on the canvas. Use Save back to write changes to the served file, or save to the library / download.`)) return;
+    let payload = null;
+    try {
+      const res = await fetch(`/components/subgraphs/${encodeURIComponent(graphName)}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      payload = await res.json();
+    } catch (err) {
+      consoleUi.log(`Could not open served graph "${graphName}": ${err.message}`, 'warn');
+      consoleUi.toast(`Could not open ${graphName}`, true);
+      return;
+    }
+    const graph = normalizeGraph(payload && payload.graph);
+    if (!graph) {
+      consoleUi.toast(`Served graph "${graphName}" could not be normalized`, true);
+      return;
+    }
+    graph.remaps.forEach((r) => consoleUi.log(`Model remap: "${r.from}" -> "${r.to}"`, 'warn'));
+    fx.applyGraph(graph);
+    servedGraph.setTarget(String((payload && payload.name) || graphName));
+    consoleUi.log(`Opened "${graph.name}" from served finance graphs (${graph.nodes.length} nodes)`, 'ok');
+    consoleUi.toast(`Opened ${graph.name}`);
+  }
+
+  function openSubgraphCard(card) {
+    if (card.dataset.subgraphSource === 'library') {
+      const id = card.dataset.subgraphId || '';
+      const entry = fx.libraryAll().find((e) => e && (e.id === id || (!id && String(e.name) === card.dataset.subgraph)));
+      if (!entry) return consoleUi.toast('That saved design is no longer in the library', true);
+      return fx.openLibraryGraph(entry.id || id);
+    }
+    return openServedSubgraph(card.dataset.subgraph);
   }
 
   /* ============================================================
@@ -146,45 +190,59 @@
     return (AGENT_COMPONENTS || []).find((a) => a && a.id === id) || null;
   }
 
+  function agentCardHtml(a) {
+    const broken = a.parsed === false;
+    const id = String(a.id || 'unknown');
+    const name = broken ? id : String(a.name || id);
+    const desc = broken ? 'Unreadable agent definition \u2014 treated as unknown' : templateCardDesc(a) || 'Agent component';
+    const tools = Array.isArray(a.tools) ? a.tools.filter(Boolean).length : 0;
+    const toolChip = !broken && tools ? `<i class="tpl-chip agent-chip" title="Tools available to this agent">${tools} tool${tools === 1 ? '' : 's'}</i>` : '';
+    return `<div class="palette-card tpl-card agent-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-agent="${esc(id)}"`} title="${broken ? 'Agent file could not be parsed' : 'Drag onto the canvas to add this agent'}">
+      <span class="palette-icon" style="--c:#a78bfa">${ICONS.agent}</span>
+      <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}${toolChip}</span><span class="palette-desc">${esc(desc)}</span></span>
+    </div>`;
+  }
+
   function agentsGroupHtml() {
     if (AGENT_COMPONENTS === null) {
       return `<div class="palette-group tpl-group" id="palette-agents"><div class="tpl-head">Agents</div>
         <p class="tpl-empty">Agent components unavailable (serve the studio to read components/agents)</p></div>`;
     }
-    const cards = AGENT_COMPONENTS.map((a) => {
-      const broken = a.parsed === false;
-      const id = String(a.id || 'unknown');
-      const name = broken ? id : String(a.name || id);
-      const desc = broken ? 'Unreadable agent definition \u2014 treated as unknown' : templateCardDesc(a) || 'Agent component';
-      return `<div class="palette-card tpl-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-agent="${esc(id)}"`} title="${broken ? 'Agent file could not be parsed' : 'Drag onto the canvas to add this agent'}">
-        <span class="palette-icon" style="--c:#a78bfa">${ICONS.agent}</span>
-        <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}</span><span class="palette-desc">${esc(desc)}</span></span>
-      </div>`;
-    }).join('');
+    const groups = AGS.domain.departments.groupAgentsByDepartment(AGENT_COMPONENTS);
+    const sections = groups.map((group) => `
+      <div class="dept-sub" data-department="${esc(group.id)}">
+        <div class="dept-sub-head">${esc(group.label)}<span class="dept-sub-count">${group.agents.length}</span></div>
+        ${group.agents.map(agentCardHtml).join('')}
+      </div>`).join('');
     return `<div class="palette-group tpl-group" id="palette-agents">
       <div class="tpl-head">Agents</div>
-      ${cards || '<p class="tpl-empty">No agent components found</p>'}
+      ${sections || '<p class="tpl-empty">No agent components found</p>'}
     </div>`;
   }
 
-  function subgraphCardHtml(name, source) {
-    return `<div class="palette-card tpl-card" draggable="true" data-subgraph="${esc(name)}" data-subgraph-source="${esc(source)}" title="Drag onto the canvas to add a subgraph (${esc(source)})">
+  function subgraphCardHtml(item) {
+    const name = String(item.name || '');
+    const source = String(item.source || '');
+    const idAttr = source === 'library' && item.id ? ` data-subgraph-id="${esc(String(item.id))}"` : '';
+    return `<div class="palette-card tpl-card subgraph-card" draggable="true" data-subgraph="${esc(name)}" data-subgraph-source="${esc(source)}"${idAttr} title="Press Open to load into the editor; drag onto the canvas to add as a subgraph (${esc(source)})">
       <span class="palette-icon" style="--c:#60a5fa">${ICONS.subgraph}</span>
       <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}<i class="tpl-chip source-${esc(source)}">${esc(source)}</i></span><span class="palette-desc">${source === 'finance' ? 'Served finance graph' : 'Saved graph in this browser'}</span></span>
+      <button type="button" class="btn tiny ghost palette-open" data-subgraph-open title="Open in the editor">Open</button>
     </div>`;
   }
 
   function subgraphsGroupHtml() {
     const cards = [
-      ...fx.libraryAll().filter((e) => e && e.name).map((e) => subgraphCardHtml(String(e.name), 'library')),
+      ...fx.libraryAll().filter((e) => e && e.name).map((e) => subgraphCardHtml({ name: e.name, source: 'library', id: e.id })),
       ...(Array.isArray(SUBGRAPH_COMPONENTS) ? SUBGRAPH_COMPONENTS : [])
-        .filter((s) => s && s.name).map((s) => subgraphCardHtml(String(s.name), 'finance')),
+        .filter((s) => s && s.name).map((s) => subgraphCardHtml({ name: s.name, source: 'finance' })),
     ].join('');
     const servedHint = SUBGRAPH_COMPONENTS === null
       ? '<p class="tpl-empty">Served finance graphs unavailable (serve the studio to list them)</p>'
-      : (!cards ? '<p class="tpl-empty">No subgraphs yet \u2014 save a graph or serve finance graphs</p>' : '');
+      : (!cards ? '<p class="tpl-empty">No designs yet \u2014 save a graph or serve finance graphs</p>' : '');
     return `<div class="palette-group tpl-group" id="palette-subgraphs">
-      <div class="tpl-head">Subgraphs</div>
+      <div class="tpl-head">Designs</div>
+      ${cards ? '<p class="tpl-hint">Open to edit in the editor. Drag onto the canvas to add as a subgraph.</p>' : ''}
       ${cards}${servedHint}
     </div>`;
   }
@@ -203,6 +261,10 @@
   function bindSubgraphCards() {
     dom.paletteEl.querySelectorAll('.tpl-card[data-subgraph]').forEach((card) => {
       card.addEventListener('dragstart', (ev) => {
+        if (ev.target.closest && ev.target.closest('[data-subgraph-open]')) {
+          ev.preventDefault();
+          return;
+        }
         ev.dataTransfer.setData('text/x-subgraph', JSON.stringify({
           graph: card.dataset.subgraph,
           source: card.dataset.subgraphSource,
@@ -211,6 +273,13 @@
         card.classList.add('dragging');
       });
       card.addEventListener('dragend', () => card.classList.remove('dragging'));
+      const openBtn = card.querySelector('[data-subgraph-open]');
+      if (openBtn) {
+        openBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openSubgraphCard(card);
+        });
+      }
     });
   }
 
@@ -278,6 +347,7 @@
     addAgentNode,
     addSubgraphNode,
     agentComponentById,
+    agentComponents() { return AGENT_COMPONENTS; },
     outputTemplateById,
     templateBindRowsHtml,
     refreshAgentSection,

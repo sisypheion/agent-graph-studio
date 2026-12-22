@@ -14,6 +14,7 @@
     consoleEl: 'console',
     consoleBodyEl: 'console-body',
     consoleDotEl: 'console-dot',
+    runsBodyEl: 'runs-body',
     graphNameEl: 'graph-name',
     statsEl: 'graph-stats',
     emptyEl: 'canvas-empty',

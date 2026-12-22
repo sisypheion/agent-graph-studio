@@ -62,14 +62,15 @@
 @keyframes dashmove { to { stroke-dashoffset: -26; } }
 
 .edge-label rect {
-  fill: #0d1119;
-  stroke: #2a3344;
+  fill: #101623;
+  stroke: #3a475e;
   stroke-width: 1;
 }
 .edge.selected .edge-label rect { stroke: var(--accent); }
 .edge-label text {
-  fill: var(--muted);
-  font-size: 10px;
+  fill: #c7d0e8;
+  font-size: 11px;
+  font-weight: 550;
   font-family: var(--sans);
   pointer-events: none;
 }
@@ -96,15 +97,15 @@
   width: 212px;
   padding: 12px 14px 13px;
   border-radius: 14px;
-  background: linear-gradient(180deg, #171d29 0%, #121722 100%);
-  border: 1px solid #26303f;
-  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 8%, #171d29) 0%, #121722 72%);
+  border: 1px solid color-mix(in srgb, var(--c) 38%, #26303f);
+  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.9), inset 3px 0 0 color-mix(in srgb, var(--c) 65%, transparent);
   cursor: grab;
   user-select: none;
   pointer-events: auto;
   z-index: 2;
 }
-.node:hover { border-color: #34405a; }
+.node:hover { border-color: color-mix(in srgb, var(--c) 62%, #34405a); }
 .node.selected {
   border-color: rgba(124, 140, 255, 0.9);
   box-shadow: 0 0 0 1px rgba(124, 140, 255, 0.55), 0 18px 44px -18px rgba(0, 0, 0, 0.95);
@@ -171,7 +172,7 @@
 .node-routes { margin: 8px -14px -13px; border-top: 1px solid #1b2230; }
 .route-row {
   position: relative;
-  padding: 6px 14px;
+  padding: 5px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.028);
 }
 .route-row:last-child { border-bottom: 0; }
@@ -186,8 +187,9 @@
 .route-expr {
   display: block;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--muted-2);
+  opacity: 0.78;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -196,20 +198,22 @@
 /* ports */
 .port {
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
-  background: #0d1119;
-  border: 2px solid #3d485f;
+  background: #141c2a;
+  border: 2px solid #7b8aa6;
+  box-shadow: 0 0 0 2px rgba(9, 13, 20, 0.75);
   cursor: crosshair;
   z-index: 6;
   transition: transform 0.1s, border-color 0.1s, background 0.1s;
 }
 .port:hover { border-color: var(--accent); background: var(--accent); transform: scale(1.25); }
-.port[data-dir="in"] { left: -7px; top: 50%; margin-top: -6px; }
-.port[data-dir="out"].single { right: -7px; top: 50%; margin-top: -6px; }
-.route-row .port[data-dir="out"] { right: -7px; top: 50%; margin-top: -6px; }
-.canvas.connecting .port[data-dir="in"] { border-color: var(--green); }
+.node:hover .port { border-color: color-mix(in srgb, var(--c) 62%, #7b8aa6); }
+.port[data-dir="in"] { left: -8px; top: 50%; margin-top: -7px; }
+.port[data-dir="out"].single { right: -8px; top: 50%; margin-top: -7px; }
+.route-row .port[data-dir="out"] { right: -8px; top: 50%; margin-top: -7px; }
+.canvas.connecting .port[data-dir="in"] { border-color: var(--green); background: rgba(52, 211, 153, 0.25); }
 
 /* ---------- canvas chrome ---------- */
 .canvas-empty {
@@ -236,19 +240,20 @@
 
 .canvas-toolbar {
   position: absolute;
-  left: 14px;
-  bottom: 14px;
+  left: 10px;
+  bottom: 10px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 10px;
-  background: rgba(16, 20, 29, 0.9);
-  border: 1px solid var(--border);
+  gap: 1px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(16, 20, 29, 0.94);
+  border: 1px solid var(--border-2);
   box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.9);
   backdrop-filter: blur(8px);
   z-index: 10;
 }
+.canvas-toolbar .icon-btn { width: 26px; height: 26px; }
 .zoom-label { min-width: 46px; color: var(--muted); font-size: 11px; background: none; border: 0; cursor: pointer; }
 .zoom-label:hover { color: var(--text); }
 .toolbar-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }
@@ -276,13 +281,13 @@
 .node-writes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
 .node-writes span {
   font-family: var(--mono);
-  font-size: 9px;
-  color: #8ea0bf;
-  background: rgba(124, 140, 255, 0.08);
-  border: 1px solid rgba(124, 140, 255, 0.18);
+  font-size: 9.5px;
+  color: #c7d4ee;
+  background: rgba(124, 140, 255, 0.14);
+  border: 1px solid rgba(124, 140, 255, 0.32);
   border-radius: 5px;
   padding: 1px 5px;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .node[data-status="paused"] .node-status { background: var(--amber); box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.16); }

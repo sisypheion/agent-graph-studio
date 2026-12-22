@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -37,6 +38,14 @@ MODEL_TTL = 120.0
 _models_cache = {"at": 0.0, "payload": None}
 _models_lock = threading.Lock()
 _runs_lock = threading.Lock()  # serializes appends and retention on runs/*.jsonl
+_component_graphs_lock = threading.Lock()  # serializes save-back writes to finance graphs
+
+
+def prune_runs(runs_dir, keep=200):
+    """Delete the oldest *.jsonl run traces when the directory exceeds keep files."""
+    files = sorted(Path(runs_dir).glob("*.jsonl"))
+    while len(files) > keep:
+        files.pop(0).unlink()
 
 # Read-only research run evidence under /agents/runs: one directory per graph,
 # each holding cadence stamps (\d{8}T\d{6}Z.json), per-call traces
@@ -239,6 +248,70 @@ def agents_component_graph_rows():
         except (OSError, ValueError) as exc:
             rows.append({"name": stem, "file": file.name, "parsed": False, "error": f"{type(exc).__name__}: {exc}"})
     return rows
+
+
+def agents_component_graph_row(name):
+    # One whitelisted *.graph.json by its declared graph name or file stem.
+    # The lookup runs against the listing rows (already restricted to
+    # [A-Za-z0-9_-]{1,64}\.graph\.json filenames), so the request name never
+    # reaches the filesystem as a path segment.
+    for row in agents_component_graph_rows():
+        if not row.get("parsed"):
+            continue
+        file_name = row.get("file") or ""
+        stem = file_name[: -len(".graph.json")] if file_name.endswith(".graph.json") else file_name
+        if name in (row.get("name"), stem):
+            return row
+    return None
+
+
+def agents_component_graph(name):
+    row = agents_component_graph_row(name)
+    if row is None:
+        return None
+    file_name = row.get("file") or ""
+    try:
+        graph = json.loads((agents_component_graphs_root() / file_name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return graph if isinstance(graph, dict) else None
+
+
+def save_agents_component_graph(name, graph):
+    # Overwrite one already-listed *.graph.json atomically. The target file is
+    # taken from the whitelisted listing row, never from the request name, and
+    # the write goes through a sibling temp file so a reader never sees half.
+    row = agents_component_graph_row(name)
+    if row is None:
+        return None
+    file_name = row.get("file") or ""
+    if not _AGENTS_COMPONENT_GRAPH_FILE_RE.fullmatch(file_name):
+        return None
+    root = agents_component_graphs_root()
+    target = root / file_name
+    if target.is_symlink() or not target.is_file():
+        return None
+    text = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
+    with _component_graphs_lock:
+        try:
+            mode = target.stat().st_mode & 0o777
+        except OSError:
+            return None
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{file_name}.", suffix=".tmp", dir=str(root))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp_name, mode)
+            os.replace(tmp_name, target)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    return {"name": str(graph.get("name") or row.get("name") or name), "file": file_name}
 
 
 def agents_run_kind(name):
@@ -461,6 +534,20 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/components/subgraphs" or path == "/components/subgraphs/":
             self.send_json({"subgraphs": agents_component_graph_rows()})
             return
+        if path.startswith("/components/subgraphs/"):
+            # Full design for the palette's Open action. The lookup is by the
+            # listed graph name or file stem, never by joining the request
+            # path to the graphs root.
+            name = path[len("/components/subgraphs/") :]
+            if not name or "/" in name:
+                self.send_json({"error": "not found"}, 404)
+                return
+            graph = agents_component_graph(name)
+            if graph is None:
+                self.send_json({"error": "not found"}, 404)
+                return
+            self.send_json({"name": str(graph.get("name") or name), "graph": graph})
+            return
         if any(part.startswith(".") for part in path.split("/") if part):
             self.send_error(404)
             return
@@ -468,6 +555,47 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = unquote(urlparse(self.path).path)
+        if path.startswith("/components/subgraphs/"):
+            # Save-back: overwrite one listed finance *.graph.json. The target
+            # is resolved through the whitelisted listing rows, so a traversal
+            # or unknown name 404s before touching the filesystem.
+            name = path[len("/components/subgraphs/") :]
+            if not name or "/" in name:
+                self.send_json({"error": "not found"}, 404)
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > MAX_BODY:
+                self.send_json({"error": "request body missing or too large"}, 413)
+                return
+            raw = self.rfile.read(length)
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except Exception:
+                self.send_json({"error": "request body is not JSON"}, 400)
+                return
+            graph = payload.get("graph") if isinstance(payload, dict) else None
+            if (
+                not isinstance(graph, dict)
+                or not isinstance(graph.get("nodes"), list)
+                or not isinstance(graph.get("edges"), list)
+                or not isinstance(graph.get("name"), str)
+                or not graph["name"].strip()
+            ):
+                self.send_json(
+                    {"error": "body must be {graph: {name: str, nodes: [...], edges: [...]}}"},
+                    400,
+                )
+                return
+            try:
+                saved = save_agents_component_graph(name, graph)
+            except OSError as exc:
+                self.send_json({"error": f"could not write graph: {exc}"}, 500)
+                return
+            if saved is None:
+                self.send_json({"error": "not found"}, 404)
+                return
+            self.send_json({"ok": True, **saved})
+            return
         if path == "/systemone":
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > MAX_BODY:
@@ -536,9 +664,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with open(runs_dir / f"{run_id}.jsonl", "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
                     fh.flush()
-                files = sorted(runs_dir.glob("*.jsonl"))
-                while len(files) > 200:
-                    files.pop(0).unlink()
+                prune_runs(runs_dir)
             self.send_json({"ok": True, "file": f"{run_id}.jsonl"})
             return
         if path != "/ollama/api/chat":

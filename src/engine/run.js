@@ -10,6 +10,9 @@
     decideForNode, routeFor, routeByDecider, deciderFeedOf,
   } = AGS.engine.decider;
   const { mockOutput, outputLine } = AGS.engine.mock;
+  const {
+    headerRecord, nodeRecord, footerRecord, makeRunId, tracePost,
+  } = AGS.engine.trace;
 
   let fx = {
     setNodeStatus() {},
@@ -242,6 +245,15 @@
     state.running = true;
     state.runId += 1;
     const runId = state.runId;
+    const traceRunId = makeRunId(state.name || 'graph');
+    tracePost(headerRecord({
+      run_id: traceRunId,
+      title: state.name,
+      graph: state.name,
+      schema_len: Array.isArray(state.schema) ? state.schema.length : 0,
+      steps: plan.steps.length,
+      input: opts.input,
+    }));
     state.nodeStatus = {};
     state.edgeStatus = {};
     state.nodeOutput = {};
@@ -264,6 +276,7 @@
         fx.renderEdges();
       }
       fx.setNodeStatus(node.id, 'running');
+      const tNode = performance.now();
       fx.log(`> ${node.config.title} (${NODE_TYPES[node.type].label})`);
       if (step.route) {
         const why = {
@@ -280,6 +293,14 @@
       const out = mockOutput(node, { input: opts.input, decisions: plan.decisions || {} });
       state.nodeOutput[node.id] = out;
       fx.setNodeStatus(node.id, 'done');
+      tracePost(nodeRecord({
+        run_id: traceRunId,
+        seq: idx,
+        node,
+        step,
+        out,
+        wall_ms: performance.now() - tNode,
+      }));
       fx.log(`  ${outputLine(out)}`, 'output');
       noteDeciderFallback(node, (plan.decisions || {})[node.id], !opts.chat);
       if (step.edge) {
@@ -291,6 +312,11 @@
 
     const secs = Math.max(0.1, (performance.now() - t0) / 1000);
     fx.log(`Run complete in ${secs.toFixed(1)}s: ${plan.steps.length} nodes executed`, 'ok');
+    tracePost(footerRecord({
+      run_id: traceRunId,
+      seq: plan.steps.length,
+      wall_ms: secs * 1000,
+    }));
     return { cancelled: false, plan, secs };
   }
 
@@ -315,6 +341,7 @@
     fx.log(`Test run: ${node.config.title} (isolated, upstream not executed)`, 'head');
     fx.setSelection('node', node.id);
     fx.setNodeStatus(node.id, 'running');
+    const tTest = performance.now();
     await sleep(480);
     const decisions = {};
     if (node.type === 'decider') {
@@ -327,6 +354,25 @@
     const out = mockOutput(node, { input: state.lastMessage, decisions });
     state.nodeOutput[node.id] = out;
     fx.setNodeStatus(node.id, 'done');
+    const traceRunId = makeRunId(node.id || node.config.title || 'node', 'test');
+    const wallMs = performance.now() - tTest;
+    tracePost(headerRecord({
+      run_id: traceRunId,
+      title: state.name,
+      graph: state.name,
+      schema_len: Array.isArray(state.schema) ? state.schema.length : 0,
+      steps: 1,
+      input: state.lastMessage,
+    }));
+    tracePost(nodeRecord({
+      run_id: traceRunId,
+      seq: 0,
+      node,
+      step: null,
+      out,
+      wall_ms: wallMs,
+    }));
+    tracePost(footerRecord({ run_id: traceRunId, seq: 1, wall_ms: wallMs }));
     fx.log(`  ${outputLine(out)}`, 'output');
     if (state.selection.kind === 'node' && state.selection.id === node.id) fx.renderInspector();
     fx.toast(`${node.config.title}: done`);
