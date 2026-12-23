@@ -25,15 +25,13 @@
      drop point — its LLM steps in sequence, with memory, Tool and File
      nodes attached as resources — minus Start/End, which belong to the
      working graph. The user draws flow edges into and out of the chain.
-     Dropped onto an LLM node it applies the definition to that node instead
-     (see drag.js). Nodes are self-contained afterwards. */
-  function addAgentNode(agentId, x, y) {
-    const def = agentComponentById(agentId);
-    if (!def) return consoleUi.toast(`Agent component "${agentId}" is not loaded`, true);
-    if (def.parsed === false) return consoleUi.toast('That agent definition could not be parsed', true);
-    const graph = AGS.domain.departments.agentGraphFromDef(def, AGENT_TEMPLATES);
-    if (!graph) return consoleUi.toast(`Agent "${agentId}" has no steps to place`, true);
+     Dropped onto an LLM node it expands that node into the chain instead
+     (see expandAgentIntoNode). Nodes are self-contained afterwards. */
+  /* Insert a built agent graph (minus Start/End) at (x, y), first step at
+     the anchor. Returns the inserted first/last step nodes, or null. */
+  function insertAgentGraph(graph, x, y) {
     const steps = graph.nodes.filter((n) => n.type === 'llm');
+    if (!steps.length) return null;
     const dx = Math.round(x) - steps[0].x;
     const dy = Math.round(y) - steps[0].y;
     const placed = new Map(); // template-graph id -> inserted node (ids are minted by addNodeWith)
@@ -52,10 +50,50 @@
       const to = placed.get(e.to);
       if (from && to) addEdge(from.id, e.fromPort || null, to.id, e.kind);
     }
-    const first = placed.get(steps[0].id);
-    consoleUi.log(`Added agent graph "${def.name || def.id}" (${steps.length} steps, ${graph.nodes.length - steps.length - 2} attachments) from definition "${def.id}"`, 'ok');
+    return { first: placed.get(steps[0].id), last: placed.get(steps[steps.length - 1].id), steps: steps.length };
+  }
+
+  function addAgentNode(agentId, x, y) {
+    const def = agentComponentById(agentId);
+    if (!def) return consoleUi.toast(`Agent component "${agentId}" is not loaded`, true);
+    if (def.parsed === false) return consoleUi.toast('That agent definition could not be parsed', true);
+    const graph = AGS.domain.departments.agentGraphFromDef(def, AGENT_TEMPLATES);
+    if (!graph) return consoleUi.toast(`Agent "${agentId}" has no steps to place`, true);
+    const inserted = insertAgentGraph(graph, x, y);
+    if (!inserted) return consoleUi.toast(`Agent "${agentId}" has no steps to place`, true);
+    consoleUi.log(`Added agent graph "${def.name || def.id}" (${inserted.steps} steps, ${graph.nodes.length - inserted.steps - 2} attachments) from definition "${def.id}"`, 'ok');
     consoleUi.toast(`Added agent graph ${def.name || def.id}`);
-    return first;
+    return inserted.first;
+  }
+
+  /* Drop an agent onto an existing LLM node. Flat definitions apply as
+     config (the node stays one node); a multi-step agent expands the node
+     into its step chain at the node's position, rewiring the node's flow
+     edges onto the first and last steps. */
+  function expandAgentIntoNode(nodeId, agentId) {
+    const def = agentComponentById(agentId);
+    if (!def) return consoleUi.toast(`Agent component "${agentId}" is not loaded`, true);
+    if (def.parsed === false) return consoleUi.toast('That agent definition could not be parsed', true);
+    const graph = AGS.domain.departments.agentGraphFromDef(def, AGENT_TEMPLATES);
+    const steps = graph && graph.nodes.filter((n) => n.type === 'llm');
+    if (!steps || steps.length <= 1) {
+      AGS.domain.mutations.applyAgentDef(nodeId, agentId);
+      return;
+    }
+    const target = AGS.core.store.state.nodes.find((n) => n.id === nodeId);
+    if (!target || target.type !== 'llm') return consoleUi.toast('Drop the agent definition on an LLM node', true);
+    const { state } = AGS.core.store;
+    const incoming = state.edges.filter((e) => e.kind === 'flow' && e.to === nodeId);
+    const outgoing = state.edges.filter((e) => e.kind === 'flow' && e.from === nodeId);
+    const at = { x: target.x, y: target.y };
+    AGS.domain.mutations.deleteNode(nodeId);
+    const inserted = insertAgentGraph(graph, at.x, at.y);
+    if (!inserted) return;
+    for (const e of incoming) addEdge(e.from, e.fromPort || null, inserted.first.id, 'flow');
+    for (const e of outgoing) addEdge(inserted.last.id, e.fromPort || null, e.to, 'flow');
+    consoleUi.log(`Expanded LLM "${target.config.title}" into agent graph "${def.name || def.id}" (${inserted.steps} steps)`, 'ok');
+    consoleUi.toast(`Expanded into agent graph ${def.name || def.id}`);
+    return inserted.first;
   }
 
   async function openServedDesign(name) {
@@ -350,6 +388,7 @@
     loadAgentTemplates,
     loadDesignComponents,
     addAgentNode,
+    expandAgentIntoNode,
     agentComponentById,
     agentComponents() { return AGENT_COMPONENTS; },
     agentTemplates() { return AGENT_TEMPLATES; },

@@ -68,7 +68,15 @@
 
   function engineOf(node, out) {
     if (out && out.source === 'systemone') return 'systemone';
-    return node && node.type === 'human' ? 'review' : 'mock';
+    if (node && node.type === 'human') return 'review';
+    if (out && typeof out === 'object') {
+      if (node && node.type === 'llm' && typeof out.content === 'string') return 'executor';
+      if (node && node.type === 'agent' && typeof out.content === 'string') return 'executor';
+      if (node && node.type === 'decider' && out.ok === true && !out.source) return 'executor';
+      if (node && node.type === 'router' && Array.isArray(out.routes)) return 'executor';
+      if (node && node.type === 'end' && typeof out.output === 'string') return 'executor';
+    }
+    return 'mock';
   }
 
   function tokensOf(out) {

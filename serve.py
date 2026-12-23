@@ -29,6 +29,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from server.executor import GraphRun, GraphValidationError
+from server.studio_run import RunStore, build_executor
+
 ROOT = Path(__file__).resolve().parent
 OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 MAX_BODY = 4 * 1024 * 1024
@@ -39,6 +42,7 @@ _models_cache = {"at": 0.0, "payload": None}
 _models_lock = threading.Lock()
 _runs_lock = threading.Lock()  # serializes appends and retention on runs/*.jsonl
 _component_graphs_lock = threading.Lock()  # serializes save-back writes to finance graphs
+_active_runs = RunStore()  # paused real executions awaiting /run/resume
 
 
 def prune_runs(runs_dir, keep=200):
@@ -426,6 +430,40 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def read_json_body(self, max_bytes=MAX_BODY):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > max_bytes:
+            self.send_json({"error": "request body missing or too large"}, 413)
+            return None
+        raw = self.rfile.read(length)
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except Exception:
+            self.send_json({"error": "request body is not JSON"}, 400)
+            return None
+
+    def start_ndjson(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.close_connection = True
+        self.end_headers()
+
+    def ndjson_writer(self):
+        closed = {"flag": False}
+
+        def write_line(payload):
+            if closed["flag"]:
+                return
+            try:
+                text = json.dumps(payload, separators=(",", ":"), default=str) + "\n"
+                self.wfile.write(text.encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                closed["flag"] = True
+
+        return write_line
+
     def do_GET(self):
         path = unquote(urlparse(self.path).path)
         if path == "/api/models":
@@ -604,6 +642,141 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = unquote(urlparse(self.path).path)
+        if path == "/run/execute":
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            if not isinstance(payload, dict) or "graph" not in payload:
+                self.send_json({"error": "body must be {graph, input}"}, 400)
+                return
+            input_value = payload.get("input", "")
+            if input_value is None:
+                input_value = ""
+            if not isinstance(input_value, (str, dict)):
+                self.send_json({"error": "input must be a string or object"}, 400)
+                return
+            try:
+                executor, prepared = build_executor(payload["graph"], OLLAMA)
+            except GraphValidationError as exc:
+                self.send_json(
+                    {"error": f"Graph validation failed: {exc}", "issues": exc.issues},
+                    400,
+                )
+                return
+            except ValueError as exc:
+                self.send_json({"error": str(exc)}, 400)
+                return
+            self.start_ndjson()
+            write_line = self.ndjson_writer()
+            write_line({"type": "warnings", "warnings": prepared["warnings"]})
+            run = GraphRun(
+                executor,
+                input_value,
+                breakpoints=prepared["breakpoints"],
+                on_event=lambda event: write_line({"type": "event", **event}),
+            )
+            try:
+                run.run()
+            except Exception as exc:  # noqa: BLE001 - reported over the open stream
+                run.on_event = None
+                write_line(
+                    {
+                        "type": "result",
+                        "status": "error",
+                        "error": str(exc),
+                        "pending_human": None,
+                        "pending_breakpoint": None,
+                        "run_id": None,
+                    }
+                )
+                return
+            run.on_event = None
+            paused = run.status in ("waiting_human", "waiting_breakpoint")
+            run_id = _active_runs.put(run) if paused else None
+            write_line(
+                {
+                    "type": "result",
+                    "status": run.status,
+                    "error": run.error,
+                    "pending_human": run.pending_human,
+                    "pending_breakpoint": run.pending_breakpoint,
+                    "run_id": run_id,
+                }
+            )
+            return
+        if path == "/run/resume":
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            if not isinstance(payload, dict):
+                self.send_json({"error": "body must be a JSON object"}, 400)
+                return
+            run_id = payload.get("run_id")
+            action = payload.get("action", "continue")
+            notes = payload.get("notes", "")
+            if not isinstance(run_id, str) or not run_id:
+                self.send_json({"error": "run_id is required"}, 400)
+                return
+            if not isinstance(action, str) or not action:
+                self.send_json({"error": "action must be a non-empty string"}, 400)
+                return
+            if notes is None:
+                notes = ""
+            if not isinstance(notes, str):
+                self.send_json({"error": "notes must be a string"}, 400)
+                return
+            run = _active_runs.get(run_id)
+            if run is None:
+                self.send_json({"error": "run not found or expired"}, 404)
+                return
+            if run.status == "waiting_human" and run.pending_human is not None:
+                node = run.executor.nodes[run.pending_human]
+                allowed = node["config"].get("actions", ["approve", "edit", "reject"])
+                if action not in allowed:
+                    self.send_json({"error": f"unsupported human action {action!r}"}, 400)
+                    return
+            elif run.status == "waiting_breakpoint":
+                if action not in ("continue", "approve"):
+                    self.send_json({"error": f"unsupported breakpoint action {action!r}"}, 400)
+                    return
+            else:
+                self.send_json({"error": f"run is not paused (status {run.status!r})"}, 409)
+                return
+            # Drop before resuming so a second concurrent resume cannot advance
+            # the same run; re-store under the same id if it pauses again.
+            _active_runs.drop(run_id)
+            self.start_ndjson()
+            write_line = self.ndjson_writer()
+            run.on_event = lambda event: write_line({"type": "event", **event})
+            try:
+                run.resume(action, notes)
+            except Exception as exc:  # noqa: BLE001 - reported over the open stream
+                run.on_event = None
+                write_line(
+                    {
+                        "type": "result",
+                        "status": "error",
+                        "error": str(exc),
+                        "pending_human": None,
+                        "pending_breakpoint": None,
+                        "run_id": None,
+                    }
+                )
+                return
+            run.on_event = None
+            paused = run.status in ("waiting_human", "waiting_breakpoint")
+            stored_id = _active_runs.put(run, run_id) if paused else None
+            write_line(
+                {
+                    "type": "result",
+                    "status": run.status,
+                    "error": run.error,
+                    "pending_human": run.pending_human,
+                    "pending_breakpoint": run.pending_breakpoint,
+                    "run_id": stored_id,
+                }
+            )
+            return
         if path.startswith("/components/subgraphs/"):
             # Save-back: overwrite one listed finance *.graph.json. The target
             # is resolved through the whitelisted listing rows, so a traversal

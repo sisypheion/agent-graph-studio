@@ -62,10 +62,9 @@
       if (cur.type === 'decider' && !decisions[cur.id]) {
         decisions[cur.id] = await decideForNode(cur, text);
       }
-
       const outs = flow.filter((e) => e.from === cur.id);
       if (!outs.length) break;
-
+      if (outs.length > 1 && cur.type !== 'router') return { error: `Cannot run: "${cur.config.title}" has ${outs.length} outgoing flow edges and the walker follows a single path. Open one agent's graph from a department overview, or wire a router to choose a branch.` };
       let edge = outs[0];
       if (cur.type === 'router') {
         const kw = routeFor(cur, text);
@@ -323,6 +322,14 @@
   async function runGraph() {
     if (state.running) { cancelRun(); return; }
     fx.openConsole();
+    if (AGS.engine.realrun && AGS.engine.realrun.isServed()) {
+      const res = await AGS.engine.realrun.execute({
+        input: state.lastMessage, fx, pauseRun, finishRun,
+      });
+      if (res.cancelled || res.error) return res;
+      fx.toast('Run complete');
+      return res;
+    }
     const plan = await planRun(state.lastMessage);
     if (plan.error) {
       fx.log(plan.error, 'error');
@@ -331,27 +338,43 @@
     }
     const res = await executePlan(plan, { input: state.lastMessage, speed: 620 });
     finishRun();
-    if (res.cancelled) return;
+    if (res.cancelled) return res;
     fx.toast('Run complete');
+    return res;
   }
 
   async function runNodeTest(node) {
     if (state.running) { fx.toast('Wait for the current run to finish', true); return; }
     fx.openConsole();
-    fx.log(`Test run: ${node.config.title} (isolated, upstream not executed)`, 'head');
     fx.setSelection('node', node.id);
     fx.setNodeStatus(node.id, 'running');
     const tTest = performance.now();
-    await sleep(480);
-    const decisions = {};
-    if (node.type === 'decider') {
-      decisions[node.id] = await decideForNode(node, state.lastMessage);
-    } else if (node.type === 'router') {
-      const fed = deciderFeedOf(node);
-      if (fed) decisions[fed.id] = await decideForNode(fed, state.lastMessage);
+    const real = AGS.engine.realrun && AGS.engine.realrun.isServed()
+      && (node.type === 'llm' || node.type === 'decider');
+    let out;
+    if (real) {
+      fx.log(`Test run: ${node.config.title} (real model, isolated)`, 'head');
+      const res = await AGS.engine.realrun.testNode({ node, input: state.lastMessage, fx });
+      if (res.error) {
+        fx.setNodeStatus(node.id, 'error');
+        fx.log(`Test failed: ${res.error}`, 'error');
+        fx.toast(`Test failed: ${res.error}`, true);
+        return;
+      }
+      out = res.output;
+    } else {
+      fx.log(`Test run: ${node.config.title} (isolated, upstream not executed)`, 'head');
+      await sleep(480);
+      const decisions = {};
+      if (node.type === 'decider') {
+        decisions[node.id] = await decideForNode(node, state.lastMessage);
+      } else if (node.type === 'router') {
+        const fed = deciderFeedOf(node);
+        if (fed) decisions[fed.id] = await decideForNode(fed, state.lastMessage);
+      }
+      for (const [id, dec] of Object.entries(decisions)) noteDeciderFallback(nodeById(id), dec, false);
+      out = mockOutput(node, { input: state.lastMessage, decisions });
     }
-    for (const [id, dec] of Object.entries(decisions)) noteDeciderFallback(nodeById(id), dec, false);
-    const out = mockOutput(node, { input: state.lastMessage, decisions });
     state.nodeOutput[node.id] = out;
     fx.setNodeStatus(node.id, 'done');
     const traceRunId = makeRunId(node.id || node.config.title || 'node', 'test');

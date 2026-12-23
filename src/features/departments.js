@@ -140,7 +140,7 @@
     }
     const agents = AGS.features.resources.agentComponents();
     const group = (agents && groupAgentsByDepartment(agents).find((g) => g.id === departmentId)) || null;
-    const overview = group && departmentOverviewGraph(group);
+    const overview = group && departmentOverviewGraph(group, AGS.features.resources.agentTemplates());
     if (!jumpToGraph(overview, group ? group.label : departmentId, 'overview')) {
       AGS.ui.console.toast(`No readable agents for "${departmentId}" to lay out`, true);
     }

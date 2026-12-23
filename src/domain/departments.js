@@ -49,6 +49,28 @@
       });
   }
 
+  /* One LLM seed representing a resolved agent definition in single-node
+     views (department overview): first step's system/model, union of tools,
+     skills and mcp across steps, largest maxIterations, resolved files. */
+  function agentOverviewSeed(def, templates) {
+    const graph = AGS.domain.graph;
+    const resolved = graph.resolveAgentDef(def, templates);
+    const steps = Array.isArray(resolved.steps) ? resolved.steps : [];
+    const first = steps[0] || {};
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
+    const union = (key) => [...new Set(steps.flatMap((s) => list(s && s[key])))];
+    const pick = (key, vals) => (vals.length ? vals : list(resolved[key]));
+    return graph.llmSeedFromDef({
+      ...resolved,
+      system: resolved.system || first.system || '',
+      model: resolved.model || first.model || '',
+      tools: pick('tools', union('tools')),
+      skills: pick('skills', union('skills')),
+      mcp: pick('mcp', union('mcp')),
+      maxIterations: Math.max(1, resolved.maxIterations || 1, ...steps.map((s) => (s && Number.isFinite(s.maxIterations) ? s.maxIterations : 1))),
+    });
+  }
+
   /* Overview layout for one department: Start -> one seeded LLM node per
      readable agent definition -> End, laid out in a grid, plus dashed
      coordination edges between agents that declare them (dispatchesTo,
@@ -56,7 +78,7 @@
      resource edges, not flow: it describes who works with whom, not a
      sequence. Relations to agents outside this group (or unknown ids) are
      dropped. Returns null when no agent in the group is readable. */
-  function departmentOverviewGraph(group) {
+  function departmentOverviewGraph(group, templates) {
     const graph = AGS.domain.graph;
     if (!group || !Array.isArray(group.agents)) return null;
     const readable = group.agents.filter((a) => a && a.parsed !== false && a.id);
@@ -72,7 +94,7 @@
       x0 + (i % cols) * dx,
       y0 + Math.floor(i / cols) * dy,
       nodeIdFor(agent.id),
-      graph.llmSeedFromDef(agent),
+      agentOverviewSeed(agent, templates),
     ));
     const nodes = [
       graph.mkNode('start', 40, midY, 'dept-start', { title: 'Start' }),

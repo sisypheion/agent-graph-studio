@@ -51,6 +51,30 @@ test('departmentOverviewGraph wraps to a second row past three agents and is det
   assert.deepEqual(positions, [[360, 40], [740, 40], [1120, 40], [360, 260], [740, 260]]);
 });
 
+test('departmentOverviewGraph resolves template instances so overview nodes carry the agent definition', () => {
+  const templates = [{
+    id: 'critic', parsed: true,
+    memory: { backend: 'memory', threadId: 'critic-{{domain:slug}}' },
+    files: [{ path: 'data/agents/{{domain:slug}}/critiques.md', purpose: 'write' }],
+    steps: [
+      { title: 'Steelman', system: 'You defend {{domain}}.', model: 'qwen3.8:27b-mxfp8', tools: [], maxIterations: 1 },
+      { title: 'Attack', system: 'You attack {{domain}}.', tools: ['sql_query', 'file_io'], skills: ['magnitudes'], maxIterations: 6 },
+      { title: 'Verdict', system: 'You rule on {{domain}}.', tools: ['file_io'], skills: ['quotes'], maxIterations: 2 },
+    ],
+  }];
+  const inst = { id: 'fire-critic', name: 'FIRE Critic', template: 'critic', params: { domain: 'FIRE readiness' } };
+  const graph = departmentOverviewGraph({ id: 'finance', label: 'Finance', agents: [inst] }, templates);
+  const node = graph.nodes.find((n) => n.type === 'llm');
+  assert.equal(node.config.agentId, 'fire-critic');
+  assert.equal(node.config.title, 'FIRE Critic');
+  assert.equal(node.config.system, 'You defend FIRE readiness.');
+  assert.equal(node.config.model, 'qwen3.8:27b-mxfp8');
+  assert.deepEqual(node.config.tools, ['sql_query', 'file_io']);
+  assert.deepEqual(node.config.skills, ['magnitudes', 'quotes']);
+  assert.equal(node.config.maxIterations, 6);
+  assert.deepEqual(node.config.files, [{ path: 'data/agents/fire-readiness/critiques.md', purpose: 'write' }]);
+});
+
 test('normalizeAgentDef sanitizes the working kit and degrades malformed parts', () => {
   const { normalizeAgentDef, llmSeedFromDef } = AGS.domain.graph;
   const d = normalizeAgentDef({

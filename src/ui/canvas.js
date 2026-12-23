@@ -37,20 +37,20 @@
     const def = NODE_TYPES[n.type];
     const status = state.nodeStatus[n.id] || 'idle';
     const selected = state.selection.kind === 'node' && state.selection.id === n.id;
-    const inPort = hasInput(n.type) ? `<span class="port" data-dir="in" data-node="${n.id}" title="Input"></span>` : '';
+    const inPort = hasInput(n.type) ? `<span class="port" data-dir="in" data-node="${esc(n.id)}" title="Input"></span>` : '';
     const outPort = hasOutput(n.type) && n.type !== 'router'
-      ? `<span class="port single" data-dir="out" data-node="${n.id}" title="Drag to connect"></span>` : '';
+      ? `<span class="port single" data-dir="out" data-node="${esc(n.id)}" title="Drag to connect"></span>` : '';
     const routes = n.type === 'router' ? `
     <div class="node-routes">${(n.config.routes || []).map((r) => `
       <div class="route-row" title="Route condition: ${esc(r.expr)}">
         <span class="route-label">${esc(r.label)}</span>
         <span class="route-expr">${esc(r.expr)}</span>
-        <span class="port" data-dir="out" data-node="${n.id}" data-route="${r.id}" title="Drag to connect"></span>
+        <span class="port" data-dir="out" data-node="${esc(n.id)}" data-route="${esc(r.id)}" title="Drag to connect"></span>
       </div>`).join('')}
     </div>` : '';
     const writes = (n.config.writes || []).filter(Boolean);
     const writesHtml = writes.length ? `<div class="node-writes">${writes.slice(0, 3).map((w) => `<span>${esc(w)}</span>`).join('')}${writes.length > 3 ? `<span>+${writes.length - 3}</span>` : ''}</div>` : '';
-    return `<div class="node type-${n.type}${selected ? ' selected' : ''}" data-id="${n.id}" data-status="${status}" style="--c:${def.color};transform:translate(${n.x}px, ${n.y}px)">
+    return `<div class="node type-${n.type}${selected ? ' selected' : ''}" data-id="${esc(n.id)}" data-status="${status}" style="--c:${def.color};transform:translate(${n.x}px, ${n.y}px)">
     ${inPort}${outPort}
     <div class="node-head">
       <span class="node-glyph">${ICONS[n.type]}</span>
@@ -174,7 +174,7 @@
       </g>`;
       }
       const cls = `edge ${isResource ? 'is-resource' : 'is-flow'}${selected ? ' selected' : ''}${status === 'active' ? ' is-active' : ''}${status === 'done' ? ' is-done' : ''}`;
-      html += `<g class="${cls}" data-id="${e.id}">
+      html += `<g class="${cls}" data-id="${esc(e.id)}">
       <path class="edge-hit" d="${d}"></path>
       <path class="edge-line" d="${d}"${marker}></path>
       ${labelHtml}

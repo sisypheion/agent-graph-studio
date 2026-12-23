@@ -372,6 +372,26 @@ test('decideForNode keeps model-produced invalid answers and uses the mock when 
   assert.equal(called, 1);
 });
 
+test('planRun refuses a fan-out graph instead of silently following the first branch', async () => {
+  seedState((s) => {
+    s.nodes = [
+      { id: 'start', type: 'start', config: { title: 'Start' } },
+      { id: 'a', type: 'llm', config: { title: 'Agent A' } },
+      { id: 'b', type: 'llm', config: { title: 'Agent B' } },
+      { id: 'end', type: 'end', config: { title: 'End' } },
+    ];
+    s.edges = [
+      { id: 'e1', from: 'start', to: 'a', fromPort: null, kind: 'flow' },
+      { id: 'e2', from: 'start', to: 'b', fromPort: null, kind: 'flow' },
+      { id: 'e3', from: 'a', to: 'end', fromPort: null, kind: 'flow' },
+      { id: 'e4', from: 'b', to: 'end', fromPort: null, kind: 'flow' },
+    ];
+  });
+  const plan = await runEngine.planRun('hello');
+  assert.match(plan.error, /"Start" has 2 outgoing flow edges/);
+  assert.equal(plan.steps, undefined);
+});
+
 test('planRun walks the decider branch and mockOutput reflects decisions and reviews', async () => {
   seedState();
   await withFetch(async () => { throw new Error('network down'); }, async () => {
