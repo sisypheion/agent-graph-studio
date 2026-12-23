@@ -1,0 +1,16 @@
+{
+  "id": "finance-fire-critic",
+  "name": "FIRE Critic",
+  "department": "finance",
+  "description": "Falsifies FIRE and withdrawal-plan proposals against pre-registered readiness conditions",
+  "role": "Falsifies FIRE and withdrawal-plan proposals against pre-registered readiness conditions",
+  "template": "critic",
+  "params": {
+    "domain": "FIRE readiness and withdrawal planning"
+  },
+  "coordination": {
+    "dispatchesTo": [],
+    "reportsTo": null,
+    "advises": []
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "finance-portfolio-researcher",
+  "name": "Portfolio Researcher",
+  "department": "finance",
+  "description": "Researches portfolio construction and rebalancing: drift bands, sleeve targets and cash floors",
+  "role": "Researches portfolio construction and rebalancing: drift bands, sleeve targets and cash floors",
+  "template": "researcher",
+  "params": {
+    "expertise": "portfolio construction and rebalancing"
+  },
+  "coordination": {
+    "dispatchesTo": [],
+    "reportsTo": null,
+    "advises": [
+      "finance-risk-critic"
+    ]
+  }
+}

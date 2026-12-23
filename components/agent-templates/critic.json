@@ -1,0 +1,35 @@
+{
+  "id": "critic",
+  "kind": "agent-template",
+  "name": "Critic",
+  "description": "Generic falsifier: steelman first, then attack only through the steelman with mechanism and magnitude. Instantiated per domain.",
+  "params": [
+    { "name": "domain", "label": "Domain", "required": true, "placeholder": "e.g. portfolio risk and drawdown" }
+  ],
+  "model": "qwen3.8:27b-mxfp8",
+  "skills": ["steelman", "magnitude-gating"],
+  "memory": { "backend": "memory", "threadId": "critic-{{domain:slug}}" },
+  "files": [
+    { "path": "data/agents/{{domain:slug}}/critiques.md", "purpose": "write" }
+  ],
+  "steps": [
+    {
+      "title": "Steelman",
+      "system": "You grade {{domain}} proposals. Write the strongest honest case for the proposal first; every later attack must answer a steelman premise, not a strawman.",
+      "tools": [],
+      "maxIterations": 1
+    },
+    {
+      "title": "Attack with magnitudes",
+      "system": "You attack {{domain}} proposals through the steelman only. Each attack names a mechanism and a rough magnitude; falsify against pre-registered failure conditions instead of hunting problems.",
+      "tools": ["sql_query", "file_io"],
+      "maxIterations": 6
+    },
+    {
+      "title": "Verdict",
+      "system": "You return the {{domain}} verdict. When no pre-registered condition fired, 'sound' is a first-class verdict, never an absence. Advisory only: accepted critique becomes a registered experiment, never a standing objection.",
+      "tools": ["file_io"],
+      "maxIterations": 2
+    }
+  ]
+}

@@ -21,24 +21,41 @@
   };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
 
-  /* Palette drops: an agent card seeds a new LLM node from the definition
-     (system prompt, model, tools, skills, iteration cap) on an empty canvas;
-     dropped onto an LLM node it applies the definition to that node instead
-     (see drag.js). The node is self-contained afterwards. */
+  /* Palette drops: an agent card constructs the agent's own graph at the
+     drop point — its LLM steps in sequence, with memory, Tool and File
+     nodes attached as resources — minus Start/End, which belong to the
+     working graph. The user draws flow edges into and out of the chain.
+     Dropped onto an LLM node it applies the definition to that node instead
+     (see drag.js). Nodes are self-contained afterwards. */
   function addAgentNode(agentId, x, y) {
     const def = agentComponentById(agentId);
     if (!def) return consoleUi.toast(`Agent component "${agentId}" is not loaded`, true);
     if (def.parsed === false) return consoleUi.toast('That agent definition could not be parsed', true);
-    const seed = AGS.domain.graph.llmSeedFromDef(def);
-    const node = addNodeWith('llm', x, y, seed);
-    const memory = AGS.domain.graph.normalizeAgentDef(def).memory;
-    if (memory) {
-      const mem = addNodeWith('memory', x - 340, y, { title: `${seed.title} memory`, backend: memory.backend, threadId: memory.threadId });
-      addEdge(mem.id, null, node.id, 'resource');
+    const graph = AGS.domain.departments.agentGraphFromDef(def, AGENT_TEMPLATES);
+    if (!graph) return consoleUi.toast(`Agent "${agentId}" has no steps to place`, true);
+    const steps = graph.nodes.filter((n) => n.type === 'llm');
+    const dx = Math.round(x) - steps[0].x;
+    const dy = Math.round(y) - steps[0].y;
+    const placed = new Map(); // template-graph id -> inserted node (ids are minted by addNodeWith)
+    const insert = (n) => {
+      const node = addNodeWith(n.type, n.x + dx, n.y + dy, { ...n.config });
+      placed.set(n.id, node);
+      return node;
+    };
+    /* Attachments first, steps last so the first step ends up selected. */
+    for (const n of graph.nodes.filter((n) => n.type !== 'llm' && n.type !== 'start' && n.type !== 'end')) insert(n);
+    for (const n of steps) insert(n);
+    const terminal = new Set(graph.nodes.filter((n) => n.type === 'start' || n.type === 'end').map((n) => n.id));
+    for (const e of graph.edges) {
+      if (terminal.has(e.from) || terminal.has(e.to)) continue;
+      const from = placed.get(e.from);
+      const to = placed.get(e.to);
+      if (from && to) addEdge(from.id, e.fromPort || null, to.id, e.kind);
     }
-    consoleUi.log(`Seeded LLM "${seed.title}" from agent definition "${def.id}" (model ${def.model || NODE_TYPES.llm.defaults.model}, ${(seed.tools || []).join(', ') || 'no tools'})`, 'ok');
-    consoleUi.toast(`Added LLM node ${seed.title}`);
-    return node;
+    const first = placed.get(steps[0].id);
+    consoleUi.log(`Added agent graph "${def.name || def.id}" (${steps.length} steps, ${graph.nodes.length - steps.length - 2} attachments) from definition "${def.id}"`, 'ok');
+    consoleUi.toast(`Added agent graph ${def.name || def.id}`);
+    return first;
   }
 
   async function openServedDesign(name) {
@@ -150,10 +167,7 @@
          the "unavailable" hint instead — the studio keeps working. */
     }
     OUTPUT_TEMPLATES = templates;
-    const group = document.getElementById('palette-templates');
-    if (group) group.outerHTML = templatesGroupHtml();
-    else paletteUi.renderPalette(); /* the first load: init rendered the palette before any template existed */
-    bindTemplateCards();
+    paletteUi.renderPalette(); /* re-renders and re-binds every registered group; covers the first load too */
   }
 
   function templateBindRowsHtml(node) {
@@ -175,6 +189,7 @@
      Designs are opened in the editor, never dropped as nodes.
      ============================================================ */
   let AGENT_COMPONENTS = null; // null = unavailable (file:// or route missing): the palette shows the hint
+  let AGENT_TEMPLATES = [];
   let DESIGN_COMPONENTS = null; // served finance graphs; library designs read straight from LIB_KEY
 
   function agentComponentById(id) {
@@ -264,17 +279,11 @@
   }
 
   function refreshAgentSection() {
-    const group = document.getElementById('palette-agents');
-    if (!group) return paletteUi.renderPalette(); /* the palette has not been built yet */
-    group.outerHTML = agentsGroupHtml();
-    bindAgentCards();
+    paletteUi.renderPalette(); /* re-renders and re-binds every registered group */
   }
 
   function refreshDesignSection() {
-    const group = document.getElementById('palette-designs');
-    if (!group) return paletteUi.renderPalette();
-    group.outerHTML = designsGroupHtml();
-    bindDesignCards();
+    paletteUi.renderPalette(); /* re-renders and re-binds every registered group */
   }
 
   async function loadAgentComponents() {
@@ -291,6 +300,21 @@
       }
     }
     refreshAgentSection();
+  }
+
+  async function loadAgentTemplates() {
+    if (location.protocol !== 'file:') {
+      try {
+        const res = await fetch('/components/agent-templates', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && Array.isArray(data.templates)) {
+          AGENT_TEMPLATES = data.templates.filter((t) => t && typeof t === 'object' && (t.parsed === false || (typeof t.id === 'string' && t.id)));
+        }
+      } catch {
+        /* Templates are an enhancement; flat definitions still seed without them. */
+      }
+    }
   }
 
   async function loadDesignComponents() {
@@ -323,10 +347,12 @@
     bind,
     loadOutputTemplates,
     loadAgentComponents,
+    loadAgentTemplates,
     loadDesignComponents,
     addAgentNode,
     agentComponentById,
     agentComponents() { return AGENT_COMPONENTS; },
+    agentTemplates() { return AGENT_TEMPLATES; },
     outputTemplateById,
     templateBindRowsHtml,
     refreshAgentSection,

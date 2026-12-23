@@ -1,0 +1,19 @@
+{
+  "id": "finance-tax-researcher",
+  "name": "Tax Researcher",
+  "department": "finance",
+  "description": "Researches tax-loss harvesting: wash-sale windows, lot-level losses and year-end timing",
+  "role": "Researches tax-loss harvesting: wash-sale windows, lot-level losses and year-end timing",
+  "template": "researcher",
+  "params": {
+    "expertise": "tax-loss harvesting"
+  },
+  "coordination": {
+    "dispatchesTo": [],
+    "reportsTo": null,
+    "advises": [
+      "finance-risk-critic",
+      "finance-tax-critic"
+    ]
+  }
+}

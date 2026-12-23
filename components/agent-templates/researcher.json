@@ -1,0 +1,43 @@
+{
+  "id": "researcher",
+  "kind": "agent-template",
+  "name": "Researcher",
+  "description": "Generic research pipeline: pop a question, fetch evidence, register claims, distill a brief. Instantiated per expertise.",
+  "params": [
+    { "name": "expertise", "label": "Expertise", "required": true, "placeholder": "e.g. tax-loss harvesting" }
+  ],
+  "model": "qwen3.5:9b-mlx",
+  "skills": ["question-scoping", "source-registration"],
+  "memory": { "backend": "memory", "threadId": "researcher-{{expertise:slug}}" },
+  "files": [
+    { "path": "data/agents/{{expertise:slug}}/notes.md", "purpose": "write" },
+    { "path": "data/agents/{{expertise:slug}}/briefs.md", "purpose": "write" }
+  ],
+  "steps": [
+    {
+      "title": "Pop queue question",
+      "system": "You run the {{expertise}} queue. Scope each question with an expected value, a cost and a kill rule before working it. One question per run.",
+      "tools": [],
+      "maxIterations": 1
+    },
+    {
+      "title": "Fetch evidence",
+      "system": "You fetch evidence on {{expertise}}. Prefer primary sources; record each claim with its source, a verbatim quote and a confidence. No source, no claim.",
+      "tools": ["web_search", "file_io"],
+      "skills": ["quoted-notes"],
+      "maxIterations": 6
+    },
+    {
+      "title": "Register claim",
+      "system": "You register {{expertise}} claims in the ledger. Each row states the claim, its source and its confidence; duplicate or unregistered claims are parked, not published.",
+      "tools": ["python", "file_io"],
+      "maxIterations": 6
+    },
+    {
+      "title": "Distill brief",
+      "system": "You distill {{expertise}} findings into a brief: what was asked, what the evidence says, and what is still unknown. End with the verdict, not the process.",
+      "tools": ["file_io"],
+      "maxIterations": 4
+    }
+  ]
+}

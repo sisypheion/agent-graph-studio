@@ -47,6 +47,9 @@
       : null;
     const files = Array.isArray(d.files) ? d.files.filter((f) => f && typeof f === 'object' && typeof f.path === 'string' && f.path.trim() && FILE_PURPOSES.includes(f.purpose)).map((f) => ({ path: f.path.trim(), purpose: f.purpose })) : [];
     const coord = d.coordination && typeof d.coordination === 'object' ? d.coordination : {};
+    const params = d.params && typeof d.params === 'object' && !Array.isArray(d.params)
+      ? Object.fromEntries(Object.entries(d.params).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim()]))
+      : {};
     return {
       id: typeof d.id === 'string' && d.id ? d.id : '',
       name: typeof d.name === 'string' ? d.name : '',
@@ -61,11 +64,80 @@
       maxIterations: Number.isFinite(d.maxIterations) && d.maxIterations >= 1 ? Math.round(d.maxIterations) : 1,
       memory,
       files,
+      template: typeof d.template === 'string' && d.template.trim() ? d.template.trim() : null,
+      params,
       coordination: {
         dispatchesTo: stringList(coord.dispatchesTo),
         reportsTo: typeof coord.reportsTo === 'string' && coord.reportsTo.trim() ? coord.reportsTo.trim() : null,
         advises: stringList(coord.advises),
       },
+    };
+  }
+
+  /* Agent templates: parameterized skeletons (a generic researcher, a generic
+     critic). A template declares `params` and a `steps` array whose system
+     prompts, skills, memory thread and file paths may carry {{param}} or
+     {{param:slug}} placeholders. An instance binds a template and its param
+     values; resolveAgentDef expands it into `steps` — the LLM seeds that
+     make up the agent's own graph. Instance fields override template ones.
+     A flat definition (no template, or an unknown one) resolves to a single
+     step, so definitions written before templates keep working unchanged. */
+  function paramSlug(value) {
+    return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  function substituteParams(value, params) {
+    if (typeof value !== 'string') return value;
+    return value.replace(/\{\{([A-Za-z0-9_-]+)(:slug)?\}\}/g, (match, name, slug) => {
+      const v = params ? params[name] : undefined;
+      if (typeof v !== 'string' || !v) return match;
+      return slug ? paramSlug(v) : v;
+    });
+  }
+  function substituteList(list, params) {
+    return Array.isArray(list) ? list.filter((v) => typeof v === 'string' && v.trim()).map((v) => substituteParams(v.trim(), params)) : [];
+  }
+  function substituteFiles(files, params) {
+    return Array.isArray(files) ? files.filter((f) => f && typeof f === 'object' && typeof f.path === 'string' && f.path.trim() && FILE_PURPOSES.includes(f.purpose)).map((f) => ({ path: substituteParams(f.path.trim(), params), purpose: f.purpose })) : [];
+  }
+  function substituteMemory(memory, params) {
+    if (!memory || typeof memory !== 'object' || typeof memory.threadId !== 'string' || !memory.threadId.trim()) return null;
+    return { backend: MEMORY_BACKENDS.includes(memory.backend) ? memory.backend : 'memory', threadId: substituteParams(memory.threadId.trim(), params) };
+  }
+  function resolveAgentDef(def, templates) {
+    const d = normalizeAgentDef(def);
+    const tpl = d.template && Array.isArray(templates)
+      ? templates.find((t) => t && t.parsed !== false && t.id === d.template && Array.isArray(t.steps) && t.steps.length) || null
+      : null;
+    if (!tpl) {
+      return { ...d, steps: [llmSeedFromDef(d)] };
+    }
+    const steps = tpl.steps.map((raw) => {
+      const s = raw && typeof raw === 'object' ? raw : {};
+      const tools = stringList(s.tools).length ? stringList(s.tools) : stringList(tpl.tools).length ? stringList(tpl.tools) : d.tools;
+      const skills = substituteList(s.skills, d.params).length ? substituteList(s.skills, d.params) : substituteList(tpl.skills, d.params);
+      const seed = {
+        title: substituteParams(typeof s.title === 'string' && s.title.trim() ? s.title.trim() : d.name || d.id, d.params),
+        systemSource: 'inline',
+      };
+      const system = substituteParams(typeof s.system === 'string' ? s.system : (typeof tpl.system === 'string' ? tpl.system : ''), d.params);
+      if (system) seed.system = system;
+      const model = typeof s.model === 'string' && s.model ? s.model : (d.model || (typeof tpl.model === 'string' ? tpl.model : ''));
+      if (model) seed.model = model;
+      if (tools.length) seed.tools = tools;
+      if (skills.length) seed.skills = skills;
+      if (d.skills.length) seed.skills = [...new Set([...(seed.skills || []), ...d.skills])];
+      if (stringList(s.mcp).length) seed.mcp = stringList(s.mcp);
+      else if (stringList(tpl.mcp).length) seed.mcp = stringList(tpl.mcp);
+      if (d.mcp.length) seed.mcp = [...new Set([...(seed.mcp || []), ...d.mcp])];
+      const mi = Number.isFinite(s.maxIterations) && s.maxIterations >= 1 ? Math.round(s.maxIterations) : Number.isFinite(tpl.maxIterations) && tpl.maxIterations >= 1 ? Math.round(tpl.maxIterations) : d.maxIterations;
+      if (mi > 1) seed.maxIterations = mi;
+      return seed;
+    });
+    return {
+      ...d,
+      steps,
+      memory: d.memory || substituteMemory(tpl.memory, d.params),
+      files: d.files.length ? d.files : substituteFiles(tpl.files, d.params),
     };
   }
 
@@ -296,6 +368,8 @@
     mkNode,
     normalizeAgentDef,
     llmSeedFromDef,
+    resolveAgentDef,
+    substituteParams,
     seedGraph,
     isTemplateBinding,
     templateBindingsFor,

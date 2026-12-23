@@ -107,5 +107,60 @@
     };
   }
 
-  AGS.domain.departments = { departmentSlug, departmentLabel, groupAgentsByDepartment, departmentOverviewGraph };
+  /* An agent's own graph: Start -> the agent's LLM steps in sequence -> End,
+     with its kit attached as resource nodes — a Checkpointer for memory, a
+     Tool node per (step, tool), and a File node per declared file bound to
+     the first step. Skills and MCP stay LLM config (they are loadable ids,
+     not nodes). Flat definitions resolve to a single step, so every agent
+     has a graph, template-built or not. Returns null for an unreadable or
+     step-less definition. */
+  function agentGraphFromDef(def, templates) {
+    if (def && def.parsed === false) return null;
+    const graph = AGS.domain.graph;
+    const resolved = def && Array.isArray(def.steps) && def.steps.length ? def : graph.resolveAgentDef(def, templates);
+    if (!resolved || !Array.isArray(resolved.steps) || !resolved.steps.length) return null;
+    const slug = (value) => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'agent';
+    const prefix = `ag-${slug(resolved.id || resolved.name)}`;
+    const x0 = 360, y0 = 40, dx = 380, dy = 220;
+    const steps = resolved.steps;
+    const midY = y0 + Math.floor((steps.length - 1) * dy / 2) + 30;
+    const nodes = [graph.mkNode('start', 40, midY, `${prefix}-start`, { title: 'Start' })];
+    const stepIds = steps.map((seed, i) => {
+      const id = `${prefix}-step-${i}`;
+      nodes.push(graph.mkNode('llm', x0 + i * dx, y0 + i * dy, id, { agentId: resolved.id, ...seed }));
+      return id;
+    });
+    nodes.push(graph.mkNode('end', x0 + steps.length * dx, midY, `${prefix}-end`, { title: 'End' }));
+    const edges = [{ id: `${prefix}-e-in`, from: `${prefix}-start`, to: stepIds[0], fromPort: null, kind: 'flow' }];
+    for (let i = 0; i + 1 < stepIds.length; i++) {
+      edges.push({ id: `${prefix}-e-${i}`, from: stepIds[i], to: stepIds[i + 1], fromPort: null, kind: 'flow' });
+    }
+    edges.push({ id: `${prefix}-e-out`, from: stepIds[stepIds.length - 1], to: `${prefix}-end`, fromPort: null, kind: 'flow' });
+    if (resolved.memory) {
+      const memId = `${prefix}-memory`;
+      nodes.push(graph.mkNode('memory', x0 - 340, y0, memId, { title: `${resolved.name || resolved.id} memory`, backend: resolved.memory.backend, threadId: resolved.memory.threadId }));
+      edges.push({ id: `${prefix}-e-memory`, from: memId, to: stepIds[0], fromPort: null, kind: 'resource', label: 'checkpoint' });
+    }
+    steps.forEach((seed, i) => {
+      for (const tool of seed.tools || []) {
+        const id = `${prefix}-tool-${i}-${slug(tool)}`;
+        nodes.push(graph.mkNode('tool', x0 + i * dx, y0 + i * dy + dy, id, { title: tool, tool }));
+        edges.push({ id: `${prefix}-e-${id}`, from: id, to: stepIds[i], fromPort: null, kind: 'resource', label: 'tools' });
+      }
+    });
+    (resolved.files || []).forEach((file, i) => {
+      const id = `${prefix}-file-${i}`;
+      nodes.push(graph.mkNode('file', x0 + (i % 3) * dx, y0 + 2 * dy, id, { title: file.path, path: file.path }));
+      edges.push({ id: `${prefix}-e-${id}`, from: id, to: stepIds[0], fromPort: null, kind: 'resource', label: 'binding' });
+    });
+    return {
+      name: `Agent graph — ${resolved.name || resolved.id}`,
+      schema: [],
+      breakpoints: [],
+      nodes,
+      edges,
+    };
+  }
+
+  AGS.domain.departments = { departmentSlug, departmentLabel, groupAgentsByDepartment, departmentOverviewGraph, agentGraphFromDef };
 })(globalThis.AGS = globalThis.AGS || {});
