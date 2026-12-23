@@ -6,7 +6,7 @@
 
   const { state, saveStateSoon } = AGS.core.store;
   const { NODE_TYPES } = AGS.domain.vocabulary;
-  const { addNode, applyAgentDef, addEdge, bindTemplate, deleteEdge } = AGS.domain.mutations;
+  const { addNode, addEdge, bindTemplate, deleteEdge } = AGS.domain.mutations;
   const { NODE_W, curve, scheduleEdges } = AGS.ui.canvas;
   const { applyView, zoomAt } = AGS.ui.view;
   const { setSelection } = AGS.ui.inspector;
@@ -18,6 +18,7 @@
   let fx = {
     runNodeTest() {},
     addAgentNode() {},
+    expandAgentIntoNode() {},
     toast() {},
   };
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
@@ -81,7 +82,7 @@
         const nodeEl = ev.target && ev.target.closest ? ev.target.closest('.node') : null;
         const overLlm = nodeEl && nodeEl.classList.contains('type-llm');
         if (overLlm) {
-          applyAgentDef(nodeEl.dataset.id, agentId);
+          fx.expandAgentIntoNode(nodeEl.dataset.id, agentId);
         } else {
           const at = dropAt();
           fx.addAgentNode(agentId, at.x, at.y);

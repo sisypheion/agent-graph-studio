@@ -3,12 +3,14 @@
 A local, dependency-free studio for composing LangGraph agents: build the DAG on
 canvas, drive real System-One decisions through the local bridge, and export graph
 JSON plus a Python skeleton to start the real implementation. Graph, state schema and
-routing are real data structures; execution is still simulated in the browser — the
-export is what runs under LangGraph.
+routing are real data structures. When served by `serve.py`, **Run** and **Test run**
+execute the graph through `server/executor.py` against installed local Ollama models
+(streamed back as NDJSON events); opened directly from `file://`, execution stays
+simulated in the browser. The generated Python export remains a separate skeleton.
 
 Open `index.html` directly (`file://`) for the rules-based copilot, or run
-`python3 serve.py` and open <http://127.0.0.1:8770/> to plan with installed local
-Ollama models. There is no build step and nothing leaves the machine.
+`python3 serve.py` and open <http://127.0.0.1:8770/> for real execution with installed
+local Ollama models. There is no build step and nothing leaves the machine.
 
 ## Status
 
@@ -41,9 +43,16 @@ is the planned follow-up.
   onto the canvas seeds an LLM node from it (system prompt, model, tools, skills,
   iteration cap); dropping one onto an existing LLM node applies the definition
   to that node.
-- **Test in isolation** — the play button on a node card runs only that node and
-  shows its mock output in the inspector.
-- **Run** — walks the graph with animated node states. Routers fed by a Decider node
+- **Test in isolation** — the play button on a node card runs only that node. In
+  served mode LLM and Decider nodes make a real isolated model call (a temporary
+  start -> node -> end graph); other node types and `file://` show mock output.
+- **Run** — walks the graph with animated node states. In served mode each step is
+  executed by `server/executor.py` on local Ollama; node events arrive live and the
+  console/inspector show real outputs. Human nodes and explicit breakpoints pause the
+  server-side run and resume through `POST /run/resume`. Resource-only attachments
+  (Tool, Memory, File) are skipped with a warning, and declared tool lists on LLM
+  nodes are not invoked by the single-call LLM path. From `file://` the same button
+  runs the browser mock engine. Routers fed by a Decider node
   branch on the decided label (each branch's door is shown in the router's output:
   `decided_by` for the call that decided, or a `routing_note` when the branch was
   forced); routers not fed by one choose by keyword in the current message; explicit
@@ -51,12 +60,12 @@ is the planned follow-up.
   Stop bar. A pause at a human node opens a **review panel** instead: the run input
   and every wired-in node's captured output (payload cards, with a chat digest of
   the payload), the node's prompt, the reviewer notes field, and the node's
-  configured actions (approve / edit / reject as buttons). The decision is logged
-  and recorded in the human node's run output (`decision` + `feedback`); reject ends
-  the run there, any other action continues it (a stub engine always continues —
-  wire a router on the decision field to loop back for real).
-- **Chat** — sends a message through the same mock engine and shows the path, node
-  traces, and the final assistant reply.
+  configured actions (approve / edit / reject as buttons). The decision is logged:
+  mock mode records `decision` + `feedback`, real mode records `action` + `notes`;
+  reject ends the run there, any other action continues it.
+- **Chat** — sends a message through the same run path and shows the path, node
+  traces, and the final assistant reply (real execution when served, mock from
+  `file://`).
 - **Decider** — a System-One decision-model node: it answers one typed question with
   a label, per-label probabilities and a confidence score, optionally steered by a
   one-line description per label (`Label descriptions` in the node inspector, sent
@@ -329,17 +338,21 @@ from the State panel.
 
 ## What is mocked
 
-- Planning calls the System-One bridge for Decider nodes in served mode; the
-  decision is made at plan time and the router branches on it. Execution still
-  makes no other model, tool or network call: outputs are plausible placeholders
-  and token counts are invented. The keyword table is the decider's offline
-  fallback, not the primary path.
-- Model mode talks only to the loopback bridge; cloud tags are excluded from
-  discovery. Nothing is deployed or shared.
-- "Run" is an animation over the graph data, not a LangGraph execution. Breakpoints
-  are UI state, not a checkpointer.
-- Nothing is deployed or shared. This is a shape to react to before writing the real
-  graph.
+- **`file://` mode** (and the Node test suite): execution is entirely simulated in
+  the browser — outputs are placeholders, deciders use the keyword table, and token
+  counts are invented. Planning in served mode still calls the System-One bridge for
+  Decider nodes and the router branches on that decision.
+- **Served mode** runs `server/executor.py` over the graph snapshot: Start, LLM,
+  Decider, Router, Human, Agent and End are executed; LLM and Agent call local Ollama
+  `/api/chat`, Decider calls `/v1/systemone`. Cloud model names are refused before
+  streaming. Tool/Memory/File nodes are resource attachments and are skipped with a
+  warning; a flow edge through one is refused. LLM nodes are single model calls, so
+  declared tools are not invoked (a warning names them).
+- Paused runs (human review or an explicit breakpoint) are kept in an in-memory
+  `RunStore` (30-minute TTL, 50-run cap) keyed by `run_id`; a server restart loses
+  them. This is not a LangGraph checkpointer, and token counts are not reported by
+  the executor.
+- Nothing is deployed or shared. Model mode talks only to the loopback Ollama bridge.
 
 ## Research takeaways (2026-12-02)
 
@@ -370,11 +383,16 @@ surface without changing the core interaction being evaluated.
 - `src/` — browser source loaded into one `globalThis.AGS` namespace:
   - `core/` — `util`, `http`, lazy `dom` handles, `store` state and localStorage persistence.
   - `domain/` — graph model, schema, vocabulary, models, validation, layout, mutations, exporter.
-  - `engine/` — mock execution, decider requests, run walk/plan/chat.
+  - `engine/` — mock execution, decider requests, run walk/plan/chat, and
+    `realrun.js` (served-mode NDJSON execution against `/run/execute` and
+    `/run/resume`).
   - `ui/` — canvas, view, drag, inspector, palette, console, chat, review, modal, export modal, chrome, overlay.
   - `features/` — resources, templates, saved-agents library, run trails, and `copilot/` tools/planners/drawer.
   - `main.js` — composition root; wires layer effects, binds UI/features, exposes `window.GraphCopilot` and boots.
-- `serve.py` — static server plus the loopback Ollama discovery/chat bridge.
+- `serve.py` — static server, loopback Ollama discovery/chat bridge, and the
+  `/run/execute` + `/run/resume` NDJSON streaming routes.
+- `server/` — graph validator, real `GraphExecutor` (in-process runnable node
+  vertical slice), and the browser-snapshot adapter (`studio_run.py`).
 - `screenshots/` — reference captures of the studio.
 
 Entry modes: open `index.html` directly via `file://` for the rules-based copilot with no server, or run `python3 serve.py` and open <http://127.0.0.1:8770/> for the served local-model mode.

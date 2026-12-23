@@ -177,6 +177,18 @@
     state.lastMessage = input;
     switchConsoleTab('chat');
     pushChat('user', input);
+    if (AGS.engine.realrun && AGS.engine.realrun.isServed()) {
+      pushChat('trace', 'run: real execution (local Ollama via executor)');
+      const realRes = await fx.runGraph();
+      if (!realRes || realRes.cancelled) { pushChat('system', realRes && realRes.error ? realRes.error : 'Run stopped.'); return; }
+      if (realRes.error) { pushChat('system', realRes.error); return; }
+      const realLast = [...state.nodes].reverse()
+        .map((n) => state.nodeOutput[n.id])
+        .find((o) => o && (typeof o.content === 'string' || typeof o.text === 'string' || typeof o.output === 'string'));
+      const text = realLast && (realLast.content || realLast.text || realLast.output);
+      pushChat('assistant', text || 'Run complete (no text output).');
+      return;
+    }
     const plan = await fx.planRun(input);
     if (plan.error) { pushChat('system', plan.error); return; }
     pushChat('trace', `run: ${plan.steps.map((s) => s.node.config.title).join(' -> ')}`);

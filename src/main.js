@@ -118,10 +118,13 @@ AGS.ui.inspector.configure({
 AGS.ui.drag.configure({
   runNodeTest,
   addAgentNode: resourcesFeat.addAgentNode,
+  expandAgentIntoNode: resourcesFeat.expandAgentIntoNode,
   toast,
 });
 AGS.ui.review.configure({ chooseReview, chooseDeciderOverride, continueRun, cancelRun });
-AGS.ui.chat.configure({ planRun, executePlan, finishRun, chatReply });
+AGS.ui.chat.configure({
+  planRun, executePlan, finishRun, chatReply, runGraph: AGS.engine.run.runGraph,
+});
 AGS.engine.run.configure({
   setNodeStatus,
   setRunButton,

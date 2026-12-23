@@ -19,6 +19,7 @@ const SIZE_LIMIT = 400;
 const SIZE_ALLOWLIST = {
   'src/ui/inspector.js': 'cohesive inspector HTML and bindings for every node type',
   'src/features/copilot/drawer.js': 'cohesive copilot drawer UI: dry-run proposal cards, apply/undo snapshots and model selector',
+  'src/engine/run.js': 'run planning, pause/resume and the real/mock execution entry points in one state machine',
 };
 
 function walkJs(dir) {

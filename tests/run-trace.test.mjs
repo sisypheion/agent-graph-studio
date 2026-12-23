@@ -212,6 +212,19 @@ test('runNodeTest posts an isolated test trace without touching state.runId', as
   const node = state.nodes.find((n) => n.id === 'llm1');
   const calls = [];
   await withFetch(async (url, init) => {
+    if (url === '/run/execute') {
+      const body = [
+        JSON.stringify({ type: 'warnings', warnings: [] }),
+        JSON.stringify({ type: 'event', node_id: 'llm1', status: 'done', output: { content: 'real answer' } }),
+        JSON.stringify({ type: 'result', status: 'completed', error: null, run_id: null }),
+      ].join('\n');
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (key) => (key === 'content-type' ? 'application/x-ndjson' : null) },
+        text: async () => body,
+      };
+    }
     calls.push({ url, init, rec: JSON.parse(init.body) });
     return { ok: true, status: 200, json: async () => ({ ok: true }) };
   }, async () => {
@@ -221,6 +234,7 @@ test('runNodeTest posts an isolated test trace without touching state.runId', as
   assert.equal(state.runId, 0);
   assert.equal(calls.length, 3);
   assert.ok(calls.every((c) => c.url === '/runs/records'));
+  assert.deepEqual(state.nodeOutput.llm1, { content: 'real answer' });
   const [header, rec, footer] = calls.map((c) => c.rec);
   assert.match(header.run_id, /^r-\d+-test-llm1$/);
   assert.ok(calls.every((c) => c.rec.run_id === header.run_id));
@@ -236,7 +250,7 @@ test('runNodeTest posts an isolated test trace without touching state.runId', as
   assert.equal(rec.node_id, 'llm1');
   assert.equal(rec.node_type, 'llm');
   assert.equal(rec.seq, 0);
-  assert.equal(rec.engine, 'mock');
+  assert.equal(rec.engine, 'executor');
   assert.equal(rec.tokens, null);
   assert.equal(rec.llm_meta, null);
   assert.equal(rec.branch, null);

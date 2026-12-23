@@ -102,7 +102,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.5 4.2 4.2 1.5-4.2 1.5L12 15l-1.5-4.3L6.3 9.2l4.2-1.5z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
         <span>Copilot</span>
       </button>
-      <button class="btn primary" id="btn-run" title="Walk the graph (mock execution)">
+      <button class="btn primary" id="btn-run" title="Run the graph (real local models when served; mock from file://)">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5z"></path></svg>
         <span>Run</span>
       </button>
@@ -349,12 +349,13 @@
 <script src="src/domain/exporter.js?v=3"></script>
 <script src="src/domain/validate.js?v=5"></script>
 <script src="src/domain/layout.js?v=2"></script>
-<script src="src/domain/departments.js?v=6"></script>
+<script src="src/domain/departments.js?v=7"></script>
 <script src="src/domain/mutations.js?v=4"></script>
 <script src="src/engine/decider.js?v=2"></script>
 <script src="src/engine/mock.js?v=5"></script>
-<script src="src/engine/trace.js?v=6"></script>
-<script src="src/engine/run.js?v=6"></script>
+<script src="src/engine/trace.js?v=7"></script>
+<script src="src/engine/run.js?v=8"></script>
+<script src="src/engine/realrun.js?v=1"></script>
 <script src="src/ui/icons.js?v=3"></script>
 <script src="src/ui/canvas.js?v=5"></script>
 <script src="src/ui/render.js?v=2"></script>
@@ -363,15 +364,15 @@
 <script src="src/ui/drag.js?v=3"></script>
 <script src="src/ui/palette.js?v=3"></script>
 <script src="src/ui/console.js?v=5"></script>
-<script src="src/ui/chat.js?v=5"></script>
+<script src="src/ui/chat.js?v=6"></script>
 <script src="src/ui/review.js?v=2"></script>
 <script src="src/ui/modal.js?v=2"></script>
 <script src="src/ui/export-modal.js?v=2"></script>
 <script src="src/ui/overlay.js?v=2"></script>
 <script src="src/ui/chrome.js?v=2"></script>
 <script src="src/features/served-graph.js?v=2"></script>
-<script src="src/features/resources.js?v=10"></script>
-<script src="src/features/departments.js?v=9"></script>
+<script src="src/features/resources.js?v=11"></script>
+<script src="src/features/departments.js?v=10"></script>
 <script src="src/features/templates.js?v=4"></script>
 <script src="src/features/library.js?v=5"></script>
 <script src="src/features/trails.js?v=3"></script>
@@ -380,6 +381,6 @@
 <script src="src/features/copilot/prompt.js?v=3"></script>
 <script src="src/features/copilot/planner-model.js?v=2"></script>
 <script src="src/features/copilot/drawer.js?v=3"></script>
-<script src="src/main.js?v=6"></script>
+<script src="src/main.js?v=8"></script>
 </body>
 </html>
