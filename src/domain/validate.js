@@ -80,6 +80,9 @@
       }
     }
 
+    /* A node bound as a resource (Tool, Checkpointer, File attached to an
+       LLM) is attached, not orphaned: it never sits on the flow path. */
+    const boundAsResource = new Set(state.edges.filter((e) => e.kind === 'resource').flatMap((e) => [e.from, e.to]));
     if (starts.length) {
       const reachable = new Set();
       const queue = [starts[0].id];
@@ -89,7 +92,7 @@
         reachable.add(id);
         for (const e of flow) if (e.from === id) queue.push(e.to);
       }
-      const unreachable = nodes.filter((n) => !reachable.has(n.id) && n.type !== 'tool' && n.type !== 'memory');
+      const unreachable = nodes.filter((n) => !reachable.has(n.id) && !boundAsResource.has(n.id));
       if (unreachable.length) issues.push({ level: 'warn', text: 'Unreachable from Start: ' + unreachable.map((n) => n.config.title).join(', ') });
     }
 
@@ -102,7 +105,7 @@
           }
         }
       }
-      if (!['end', 'memory'].includes(n.type) && n.type !== 'tool' && !flow.some((e) => e.from === n.id)) {
+      if (!['end', 'memory'].includes(n.type) && !boundAsResource.has(n.id) && !flow.some((e) => e.from === n.id)) {
         issues.push({ level: 'warn', text: `"${n.config.title}" has no outgoing flow edge` });
       }
       if (n.type === 'llm' && n.config.inputSource === 'file' && !String(n.config.inputFile || '').trim()) {

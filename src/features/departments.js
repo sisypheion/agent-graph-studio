@@ -9,12 +9,15 @@
   const { esc } = AGS.core.util;
   const modalUi = AGS.ui.modal;
   const overlayUi = AGS.ui.overlay;
-  const { groupAgentsByDepartment, departmentOverviewGraph } = AGS.domain.departments;
+  const { groupAgentsByDepartment, departmentOverviewGraph, agentGraphFromDef } = AGS.domain.departments;
 
   let loadedOnce = false;
-  /* The working graph preserved while a department overview is shown. */
-  let returnGraph = null;
-  let overviewLabel = '';
+  /* Views pushed when jumping away: the working graph, then any generated
+     view (department overview, agent graph). Back pops one level, so a
+     click into an agent from an overview returns to the overview first. */
+  let viewStack = [];
+  let currentViewKind = 'working'; // 'working' | 'overview' | 'agent'
+  let currentViewLabel = '';
 
   function departmentsModal() {
     return document.getElementById('departments-modal');
@@ -41,8 +44,11 @@
     const coord = [];
     if (d.coordination.dispatchesTo.length) coord.push(`Dispatches to ${d.coordination.dispatchesTo.map(nameOf).join(', ')}`);
     if (d.coordination.reportsTo) coord.push(`Reports to ${nameOf(d.coordination.reportsTo)}`);
-    if (d.coordination.advises.length) coord.push(`Advises ${d.coordination.advises.map(nameOf).join(', ')}`);
     if (coord.length) fields.push(chip('Coordinates', coord.join(' · ')));
+    if (d.template) {
+      fields.push(chip('Template', d.template));
+      for (const [key, value] of Object.entries(d.params)) fields.push(chip(key, value));
+    }
     return `<div class="dept-agent-meta">${fields.join('')}</div>`;
   }
 
@@ -62,6 +68,7 @@
         ${role ? `<span class="dept-agent-role">${esc(role)}</span>` : ''}
         ${meta}
       </div>
+      ${broken ? '' : `<button type="button" class="btn tiny ghost" data-agent-graph="${esc(id)}">View graph</button>`}
     </div>`;
   }
 
@@ -99,7 +106,7 @@
   async function openDepartments() {
     modalUi.open(departmentsModal());
     renderDepartments();
-    await AGS.features.resources.loadAgentComponents();
+    await Promise.all([AGS.features.resources.loadAgentComponents(), AGS.features.resources.loadAgentTemplates()]);
     loadedOnce = true;
     if (modalUi.isOpen(departmentsModal())) renderDepartments();
   }
@@ -108,9 +115,23 @@
     modalUi.close(departmentsModal());
   }
 
-  /* Jump to a department's overview layout. The working graph is kept in
-     memory (autosave paused) so "Back to my graph" restores it exactly;
-     jumping between overviews keeps the original working graph. */
+  /* Jump to a generated layout (department overview or one agent's graph),
+     pushing the current view onto the stack. Autosave is paused while any
+     generated view is shown, so "Back" restores each view exactly. */
+  function jumpToGraph(graph, label, kind) {
+    if (!graph) return false;
+    viewStack.push({ graph: AGS.domain.graph.currentSnapshot(), kind: currentViewKind, label: currentViewLabel });
+    currentViewKind = kind;
+    currentViewLabel = label;
+    /* Flush any debounced edit first, so pausing cannot drop it. */
+    AGS.core.store.saveState();
+    AGS.core.store.setAutosavePaused(true);
+    AGS.features.departments.applyGraph(graph);
+    showOverviewBanner();
+    closeDepartments();
+    return true;
+  }
+
   function openDepartmentOverview(departmentId) {
     const { state } = AGS.core.store;
     if (state.running) {
@@ -120,24 +141,35 @@
     const agents = AGS.features.resources.agentComponents();
     const group = (agents && groupAgentsByDepartment(agents).find((g) => g.id === departmentId)) || null;
     const overview = group && departmentOverviewGraph(group);
-    if (!overview) {
+    if (!jumpToGraph(overview, group ? group.label : departmentId, 'overview')) {
       AGS.ui.console.toast(`No readable agents for "${departmentId}" to lay out`, true);
+    }
+  }
+
+  function openAgentGraph(agentId) {
+    const { state } = AGS.core.store;
+    if (state.running) {
+      AGS.ui.console.toast('Stop the running graph first', true);
       return;
     }
-    if (!returnGraph) returnGraph = AGS.domain.graph.currentSnapshot();
-    overviewLabel = group.label;
-    /* Flush any debounced edit first, so pausing cannot drop it. */
-    AGS.core.store.saveState();
-    AGS.core.store.setAutosavePaused(true);
-    AGS.features.departments.applyGraph(overview);
-    showOverviewBanner();
-    closeDepartments();
+    const agents = AGS.features.resources.agentComponents() || [];
+    const def = agents.find((a) => a && a.parsed !== false && a.id === agentId);
+    const graph = def && agentGraphFromDef(def, AGS.features.resources.agentTemplates());
+    if (!jumpToGraph(graph, def ? (def.name || def.id) : agentId, 'agent')) {
+      AGS.ui.console.toast(`No readable definition for agent "${agentId}"`, true);
+    }
   }
 
   function showOverviewBanner() {
     const banner = overviewBanner();
     if (!banner) return;
-    banner.querySelector('.overview-label').textContent = overviewLabel;
+    banner.querySelector('.overview-label').textContent = currentViewLabel;
+    banner.querySelector('.overview-lead').textContent =
+      currentViewKind === 'agent'
+        ? 'Viewing agent graph:'
+        : 'Viewing department overview — click an agent to open its graph:';
+    const back = banner.querySelector('#overview-back');
+    if (back) back.textContent = viewStack.length > 1 ? 'Back' : 'Back to my graph';
     banner.hidden = false;
   }
 
@@ -147,13 +179,16 @@
   }
 
   function backToWorkingGraph() {
-    if (!returnGraph) return;
-    const graph = returnGraph;
-    returnGraph = null;
-    overviewLabel = '';
-    AGS.core.store.setAutosavePaused(false);
-    hideOverviewBanner();
-    AGS.features.departments.applyGraph(graph);
+    const prev = viewStack.pop();
+    if (!prev) return;
+    currentViewKind = prev.kind;
+    currentViewLabel = prev.label;
+    if (!viewStack.length) {
+      AGS.core.store.setAutosavePaused(false);
+      hideOverviewBanner();
+    }
+    AGS.features.departments.applyGraph(prev.graph);
+    if (viewStack.length) showOverviewBanner();
   }
 
   let bound = false;
@@ -165,12 +200,35 @@
     const modal = departmentsModal();
     modalUi.bindDismiss(modal, closeDepartments);
     document.getElementById('departments-body').addEventListener('click', (ev) => {
+      const graphBtn = ev.target.closest('[data-agent-graph]');
+      if (graphBtn) {
+        openAgentGraph(graphBtn.dataset.agentGraph);
+        return;
+      }
       const btn = ev.target.closest('[data-dept-overview]');
       if (!btn) return;
       openDepartmentOverview(btn.dataset.deptOverview);
     });
     const back = document.getElementById('overview-back');
     if (back) back.addEventListener('click', backToWorkingGraph);
+    /* Clicking an agent node in a department overview drills into that
+       agent's own graph (a press that drags the node does not). Working
+       graphs are unaffected: only overview views drill down. */
+    const nodesEl = AGS.core.dom.nodesEl;
+    let down = null;
+    nodesEl.addEventListener('pointerdown', (ev) => {
+      const nodeEl = ev.target.closest('.node');
+      down = nodeEl ? { id: nodeEl.dataset.id, x: ev.clientX, y: ev.clientY } : null;
+    });
+    nodesEl.addEventListener('pointerup', (ev) => {
+      if (!down) return;
+      const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+      const id = down.id;
+      down = null;
+      if (moved > 5 || currentViewKind !== 'overview') return;
+      const node = AGS.core.store.state.nodes.find((n) => n.id === id);
+      if (node && node.config.agentId) openAgentGraph(node.config.agentId);
+    });
     overlayUi.register({ isOpen: () => modalUi.isOpen(modal), close: closeDepartments });
   }
 

@@ -1,0 +1,16 @@
+{
+  "id": "finance-risk-critic",
+  "name": "Risk Critic",
+  "department": "finance",
+  "description": "Falsifies portfolio risk proposals against pre-registered drawdown conditions",
+  "role": "Falsifies portfolio risk proposals against pre-registered drawdown conditions",
+  "template": "critic",
+  "params": {
+    "domain": "portfolio risk and drawdown"
+  },
+  "coordination": {
+    "dispatchesTo": [],
+    "reportsTo": null,
+    "advises": []
+  }
+}

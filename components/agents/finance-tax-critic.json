@@ -1,0 +1,16 @@
+{
+  "id": "finance-tax-critic",
+  "name": "Tax Critic",
+  "department": "finance",
+  "description": "Falsifies tax-loss harvesting proposals against wash-sale and lot-basis conditions",
+  "role": "Falsifies tax-loss harvesting proposals against wash-sale and lot-basis conditions",
+  "template": "critic",
+  "params": {
+    "domain": "tax-loss harvesting"
+  },
+  "coordination": {
+    "dispatchesTo": [],
+    "reportsTo": null,
+    "advises": []
+  }
+}

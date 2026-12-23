@@ -218,6 +218,41 @@ def agents_components_rows():
     return rows
 
 
+AGENTS_TEMPLATES_DIR_ENV = "AGENTS_TEMPLATES_DIR"
+
+
+def agent_templates_root():
+    # Resolved at request time, never at import, like the trees above.
+    return Path(os.environ.get(AGENTS_TEMPLATES_DIR_ENV) or str(ROOT / "components" / "agent-templates")).expanduser()
+
+
+def agent_templates_rows():
+    # Same contract as agents_components_rows: a missing or unreadable
+    # directory is an empty listing, and one unparseable template degrades
+    # to its own parsed:false row instead of failing the listing.
+    rows = []
+    try:
+        files = sorted(
+            (e for e in agent_templates_root().iterdir()
+             if not e.is_symlink() and e.is_file() and _AGENTS_COMPONENT_FILE_RE.fullmatch(e.name)),
+            key=lambda e: e.name,
+        )
+    except OSError:
+        return rows
+    for file in files:
+        stem = file.name[:-len(".json")]
+        try:
+            row = json.loads(file.read_text(encoding="utf-8"))
+            if not isinstance(row, dict) or not row:
+                raise ValueError("agent template file is not a non-empty JSON object")
+            row["id"] = str(row.get("id") or stem)
+            row["parsed"] = True
+            rows.append(row)
+        except (OSError, ValueError) as exc:
+            rows.append({"id": stem, "parsed": False, "error": f"{type(exc).__name__}: {exc}"})
+    return rows
+
+
 def agents_component_graphs_root():
     # Resolved at request time, never at import; the default is the repo-local
     # agents-graphs directory whose *.graph.json exports are the subgraph
@@ -540,6 +575,10 @@ class Handler(SimpleHTTPRequestHandler):
             # Same interception: a read-only listing that never reaches the
             # static fall-through, even if components/agents exists on disk.
             self.send_json({"agents": agents_components_rows()})
+            return
+        if path == "/components/agent-templates" or path == "/components/agent-templates/":
+            # Same interception for parameterized agent templates.
+            self.send_json({"templates": agent_templates_rows()})
             return
         if path == "/components/subgraphs" or path == "/components/subgraphs/":
             self.send_json({"subgraphs": agents_component_graph_rows()})

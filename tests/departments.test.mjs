@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadStudio, sourceFilesForLayers } from './load-studio.mjs';
 
 const AGS = loadStudio(sourceFilesForLayers(['core', 'domain']));
-const { groupAgentsByDepartment, departmentSlug, departmentLabel, departmentOverviewGraph } = AGS.domain.departments;
+const { groupAgentsByDepartment, departmentSlug, departmentLabel, departmentOverviewGraph, agentGraphFromDef } = AGS.domain.departments;
 
 test('departmentOverviewGraph lays out one seeded LLM per readable agent between Start and End', () => {
   const group = {
@@ -95,6 +95,56 @@ test('departmentOverviewGraph draws coordination edges and drops relations outsi
       ['dept-critic', 'dept-quant', 'advises'],
     ],
   );
+});
+
+test('resolveAgentDef expands a template instance into substituted steps', () => {
+  const { resolveAgentDef } = AGS.domain.graph;
+  const templates = [{
+    id: 'researcher', parsed: true, model: 'qwen3.5:9b-mlx',
+    skills: ['question-scoping'], memory: { backend: 'memory', threadId: 'researcher-{{expertise:slug}}' },
+    files: [{ path: 'data/agents/{{expertise:slug}}/notes.md', purpose: 'write' }],
+    steps: [
+      { title: 'Pop queue', system: 'Work the {{expertise}} queue.', tools: [], maxIterations: 1 },
+      { title: 'Fetch', system: 'Fetch {{expertise}} evidence.', tools: ['web_search'], skills: ['quoted-notes'], maxIterations: 6 },
+    ],
+  }];
+  const resolved = resolveAgentDef({
+    id: 'tax-researcher', name: 'Tax Researcher', template: 'researcher',
+    params: { expertise: 'tax-loss harvesting' },
+  }, templates);
+  assert.equal(resolved.steps.length, 2);
+  assert.equal(resolved.steps[1].system, 'Fetch tax-loss harvesting evidence.');
+  assert.deepEqual(resolved.steps[1].tools, ['web_search']);
+  assert.deepEqual(resolved.steps[1].skills, ['quoted-notes']);
+  assert.equal(resolved.memory.threadId, 'researcher-tax-loss-harvesting');
+  assert.deepEqual(resolved.files, [{ path: 'data/agents/tax-loss-harvesting/notes.md', purpose: 'write' }]);
+  assert.equal(resolved.steps[0].maxIterations, undefined);
+  /* Unknown template and flat definitions fall back to a single step. */
+  assert.equal(resolveAgentDef({ id: 'x', name: 'X', template: 'missing', params: {} }, templates).steps.length, 1);
+  assert.equal(resolveAgentDef({ id: 'y', name: 'Y', system: 'hi', tools: ['python'] }, []).steps[0].tools.join(), 'python');
+});
+
+test('agentGraphFromDef builds flow plus attached tools, memory and files', () => {
+  const templates = [{
+    id: 'critic', parsed: true, model: 'qwen3.8:27b-mxfp8',
+    memory: { backend: 'memory', threadId: 'critic-{{domain:slug}}' },
+    files: [{ path: 'data/agents/{{domain:slug}}/critiques.md', purpose: 'write' }],
+    steps: [
+      { title: 'Steelman', system: 'Steelman {{domain}}.', tools: [], maxIterations: 1 },
+      { title: 'Attack', system: 'Attack {{domain}}.', tools: ['sql_query'], maxIterations: 6 },
+    ],
+  }];
+  const graph = agentGraphFromDef({ id: 'risk-critic', name: 'Risk Critic', template: 'critic', params: { domain: 'portfolio risk' } }, templates);
+  assert.equal(graph.nodes.filter((n) => n.type === 'llm').length, 2);
+  assert.equal(graph.nodes.filter((n) => n.type === 'tool').length, 1);
+  assert.equal(graph.nodes.filter((n) => n.type === 'memory').length, 1);
+  assert.equal(graph.nodes.filter((n) => n.type === 'file').length, 1);
+  const res = graph.edges.filter((e) => e.kind === 'resource');
+  assert.deepEqual(res.map((e) => e.label).sort(), ['binding', 'checkpoint', 'tools']);
+  assert.equal(graph.edges.filter((e) => e.kind === 'flow').length, 3);
+  const mem = graph.nodes.find((n) => n.type === 'memory');
+  assert.equal(mem.config.threadId, 'critic-portfolio-risk');
+  assert.equal(agentGraphFromDef({ id: 'broken', parsed: false }, templates), null);
 });
 
 test('departmentOverviewGraph returns null when nothing is readable', () => {
