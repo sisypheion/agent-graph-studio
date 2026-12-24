@@ -14,6 +14,8 @@ function fixtureJson(name) {
 
 async function configureModels(AGS, models) {
   const previousFetch = globalThis.fetch;
+  const previousLocation = globalThis.location;
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
   globalThis.fetch = async () => ({
     ok: true,
     status: 200,
@@ -24,6 +26,8 @@ async function configureModels(AGS, models) {
     assert.equal(result.cached, false);
     assert.equal(result.error, undefined);
   } finally {
+    if (previousLocation === undefined) delete globalThis.location;
+    else globalThis.location = previousLocation;
     if (previousFetch === undefined) delete globalThis.fetch;
     else globalThis.fetch = previousFetch;
   }

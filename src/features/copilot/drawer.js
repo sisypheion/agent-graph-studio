@@ -449,13 +449,14 @@
   async function refreshCopilotModels() {
     const select = document.getElementById('copilot-model');
     if (!select) return;
-    if (location.protocol === 'file:') {
+    if (!AGS.core.http.isLocalServe()) {
       select.innerHTML = '<option value="rules">Rules (offline)</option>';
       select.value = 'rules';
       copilotModelName = 'rules';
       const badge = document.getElementById('copilot-mode-badge');
       if (badge) badge.textContent = 'offline rules';
-      setCopilotStatus('open via serve.py for local models', 'err');
+      if (AGS.core.http.isServedOrigin()) setCopilotStatus('hosted preview uses offline rules', '');
+      else setCopilotStatus('open via serve.py for local models', 'err');
       return;
     }
     const catalog = await refreshLocalModels();
