@@ -15,6 +15,7 @@
   const PALETTE_GROUPS = [
     { title: 'Entry & exit', types: ['start', 'end'] },
     { title: 'Models & logic', types: ['llm', 'decider', 'tool', 'router'] },
+    { title: 'Clarification & memory', types: ['recall', 'gap', 'ask'] },
     { title: 'Control', types: ['human', 'memory', 'file'] },
   ];
   const extraGroups = [];

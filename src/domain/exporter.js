@@ -88,7 +88,6 @@
     lines.push('Shape only. Node bodies raise NotImplementedError on purpose: wire your models,');
     lines.push('tools and prompts into each function, then keep the builder block as generated.');
     lines.push('"""');
-    lines.push('');
     if (needOperator) lines.push('import operator');
     lines.push('from typing import Annotated, Any, TypedDict');
     lines.push('from langgraph.graph import StateGraph, START, END');
@@ -144,6 +143,20 @@
       } else if (n.type === 'human') {
         lines.push(`    # interrupt for human review: ${c.prompt}`);
         lines.push(`    # allowed actions: ${(c.actions || []).join(', ')}`);
+      } else if (n.type === 'recall') {
+        lines.push('    # read matching active items from the local user-managed memory vault only');
+        lines.push(`    # lookup keys: ${(c.keys || []).join(', ') || 'none'} | keywords: ${(c.keywords || []).join(', ') || 'none'}`);
+        lines.push('    # keep opaque item ids in snapshots; never copy vault values into exported code');
+      } else if (n.type === 'gap') {
+        const fields = (c.fields || []).map((f) => (typeof f === 'string' ? { field: f } : f));
+        lines.push('    # check declared field questions against answers and asked_fields in state');
+        lines.push(`    # fields: ${fields.map((f) => f.field).join(', ') || 'none'}`);
+        lines.push(`    # critical: ${(c.criticalFields || []).join(', ') || 'none'} | max_questions=${c.maxQuestions || 3} max_rounds=${c.maxRounds || 2}`);
+        lines.push('    # status: needs_more (1-3 questions), sufficient, or insufficient at cap or after a critical unknown');
+      } else if (n.type === 'ask') {
+        lines.push('    # pause and ask the current gap questions; Unknown and Skip are recorded for this run only');
+        lines.push(`    # fallback questions: ${JSON.stringify(c.questions || [])}`);
+        lines.push('    # resume with answers; save durable answers to local memory only after explicit user confirmation');
       } else if (n.type === 'start') {
         lines.push(`    # entry fields: ${(c.inputs || '').split(',').map((s) => s.trim()).filter(Boolean).join(', ') || 'none'}`);
       } else if (n.type === 'end') {
@@ -210,7 +223,7 @@
       lines.push(')');
     }
 
-    const humans = nodes.filter((n) => n.type === 'human');
+    const humans = nodes.filter((n) => n.type === 'human' || n.type === 'ask');
     const mem = nodes.find((n) => n.type === 'memory');
     lines.push('');
     lines.push('# ' + '-'.repeat(16) + ' compile ' + '-'.repeat(16));

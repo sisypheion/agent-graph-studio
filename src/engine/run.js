@@ -23,11 +23,14 @@
     toggleReview() {},
     renderHumanReview() {},
     renderDeciderReview() {},
+    renderBreakpointPause() {},
+    renderAsk() {},
     reviewInputs: () => [],
     openConsole() {},
     log() {},
     toast() {},
     pushChat() {},
+    addDocument() {},
     renderAll() {},
     renderEdges() {},
     renderInspector() {},
@@ -42,19 +45,96 @@
 
   /* The walk behind planRun, reusable from a mid-graph point: a decision
      override at a paused decider re-walks only the tail with the new decision. */
+  const MAX_VISITS = 20;
+  function gapFields(node) {
+    return (Array.isArray(node.config.fields) ? node.config.fields : []).map((f) => (typeof f === 'string'
+      ? { field: f, text: f, why: '', critical: false, durable: false, kind: 'note', key: f }
+      : { field: f.field, text: f.text || f.field, why: f.why || '', critical: !!f.critical, durable: !!f.durable, kind: f.kind || 'note', key: f.key || f.field }))
+      .filter((f) => f.field);
+  }
+  function gapStep(node, sim) {
+    const fields = gapFields(node);
+    const crit = new Set(Array.isArray(node.config.criticalFields) ? node.config.criticalFields : fields.filter((f) => f.critical).map((f) => f.field));
+    const asked = sim.asked_fields;
+    const answers = sim.answers;
+    const missing = fields.filter((f) => !(f.field in answers) && !asked.includes(f.field));
+    const criticalUnknown = fields.some((f) => crit.has(f.field) && answers[f.field] && ['unknown', 'skipped', 'skip'].includes(answers[f.field].status));
+    const maxRounds = Math.max(1, Number(node.config.maxRounds) || 2);
+    const maxQuestions = Math.max(1, Math.min(3, Number(node.config.maxQuestions) || 3));
+    if (criticalUnknown || (missing.length && sim.clarify_round >= maxRounds)) {
+      sim.state.info_status = 'insufficient';
+      sim.state.missing_info = missing.map((f) => f.field);
+      sim.state.resume_target = '';
+      sim.questions = [];
+      return { info_status: 'insufficient', missing_info: sim.state.missing_info, questions: [], clarify_round: sim.clarify_round };
+    }
+    if (!missing.length) {
+      sim.state.info_status = 'sufficient';
+      sim.state.missing_info = [];
+      sim.state.resume_target = '';
+      sim.questions = [];
+      return { info_status: 'sufficient', missing_info: [], questions: [], clarify_round: sim.clarify_round };
+    }
+    sim.state.info_status = 'needs_more';
+    sim.state.missing_info = missing.map((f) => f.field);
+    sim.state.resume_target = node.id;
+    sim.questions = missing.slice(0, maxQuestions).map((f) => ({ id: f.field, field: f.field, text: f.text, why: f.why, durable: f.durable, kind: f.kind, key: f.key }));
+    return { info_status: 'needs_more', missing_info: sim.state.missing_info, questions: sim.questions, clarify_round: sim.clarify_round };
+  }
+  function conditionMatches(route, simState) {
+    const m = /^\s*([A-Za-z_][\w.]*)\s*==\s*(['"])(.*?)\2\s*$/.exec(String(route.expr || ''));
+    if (!m) return false;
+    return String(simState[m[1]] == null ? '' : simState[m[1]]) === m[3];
+  }
+  function clarificationRoute(node, outs, sim, decisions, text) {
+    const byDecider = routeByDecider(node, decisions);
+    if (byDecider) return { ...byDecider, match: outs.find((x) => x.fromPort === byDecider.route.id) };
+    const routes = node.config.routes || [];
+    const cond = routes.find((r) => conditionMatches(r, sim.state));
+    if (cond) return { route: cond, by: 'condition', match: outs.find((x) => x.fromPort === cond.id) };
+    const kw = routeFor(node, text);
+    if (kw) return { route: kw, by: 'keyword', match: outs.find((x) => x.fromPort === kw.id) };
+    const always = routes.find((r) => String(r.expr).trim() === 'True' || String(r.expr).trim() === 'always');
+    return always ? { route: always, by: 'condition', match: outs.find((x) => x.fromPort === always.id) } : null;
+  }
+
   async function walkPlan(start, text, carry = {}) {
     const decisions = carry.decisions || {};
-    const seen = carry.seen || new Set();
+    const visits = carry.visits || {};
     let incoming = carry.incoming || null;
     const flow = state.edges.filter((e) => e.kind !== 'resource');
     const steps = [];
+    const sim = {
+      answers: {}, asked_fields: [], clarify_round: 0, questions: [], state: {},
+      ...(carry.sim || { answers: {}, asked_fields: [], clarify_round: 0, questions: [], state: {} }),
+    };
     let cur = start;
 
     while (cur) {
-      if (seen.has(cur.id)) return { error: `Cycle detected at "${cur.config.title}": not a DAG` };
-      seen.add(cur.id);
+      visits[cur.id] = (visits[cur.id] || 0) + 1;
+      if (visits[cur.id] > MAX_VISITS) return { error: `Cycle guard: "${cur.config.title}" visited ${MAX_VISITS} times` };
       steps.push({ node: cur, edge: incoming });
       if (cur.type === 'end') break;
+      if (cur.type === 'gap') {
+        const out = gapStep(cur, sim);
+        steps[steps.length - 1].simOut = out;
+      } else if (cur.type === 'ask') {
+        const qs = sim.questions.length ? sim.questions : (Array.isArray(cur.config.questions) ? cur.config.questions : []);
+        steps[steps.length - 1].questions = qs;
+        steps[steps.length - 1].simOut = {
+          questions: qs.length,
+          answered: qs.map((q) => q.field || q.id || q.key),
+          answered_count: qs.length,
+          action: 'answer',
+          clarify_round: sim.clarify_round,
+        };
+        sim.clarify_round += 1;
+        for (const f of gapFields(steps.find((s) => s.node.type === 'gap')?.node || { config: {} })) {
+          if (!sim.asked_fields.includes(f.field)) sim.asked_fields.push(f.field);
+          if (!(f.field in sim.answers)) sim.answers[f.field] = { status: 'answered', value: '(simulated)' };
+        }
+        sim.questions = [];
+      }
 
       /* Decide at plan time, once per decider on the walked path: the recorded
          decision both branches the router and becomes the decider step's own
@@ -62,16 +142,23 @@
       if (cur.type === 'decider' && !decisions[cur.id]) {
         decisions[cur.id] = await decideForNode(cur, text);
       }
+      if (cur.type === 'ask' && typeof sim.state.resume_target === 'string' && sim.state.resume_target) {
+        const target = nodeById(sim.state.resume_target);
+        sim.state.resume_target = '';
+        if (target) {
+          incoming = flow.find((e) => e.from === cur.id && e.to === target.id) || null;
+          cur = target;
+          continue;
+        }
+      }
       const outs = flow.filter((e) => e.from === cur.id);
       if (!outs.length) break;
       if (outs.length > 1 && cur.type !== 'router') return { error: `Cannot run: "${cur.config.title}" has ${outs.length} outgoing flow edges and the walker follows a single path. Open one agent's graph from a department overview, or wire a router to choose a branch.` };
       let edge = outs[0];
       if (cur.type === 'router') {
-        const kw = routeFor(cur, text);
-        const got = routeByDecider(cur, decisions) || (kw ? { route: kw, by: 'keyword' } : null);
-        const match = got && got.route && outs.find((x) => x.fromPort === got.route.id);
-        if (match) {
-          edge = match;
+        const got = clarificationRoute(cur, outs, sim, decisions, text);
+        if (got && got.match) {
+          edge = got.match;
           steps[steps.length - 1].route = got.route;
           if (got.by) steps[steps.length - 1].routeBy = got.by;
         }
@@ -90,6 +177,19 @@
     const steps = await walkPlan(start, text, { decisions });
     if (steps.error) return steps;
     return { steps, decisions };
+  }
+
+  function chooseAsk(answers, remember) {
+    const pending = state.resume;
+    if (!pending || !pending.node || pending.node.type !== 'ask') return;
+    state.askDecisions = state.askDecisions || {};
+    state.askDecisions[pending.node.id] = {
+      answers: answers && typeof answers === 'object' ? answers : {},
+      remember: Array.isArray(remember) ? remember : [],
+    };
+    const count = Object.keys(state.askDecisions[pending.node.id].answers).length;
+    fx.log(`Clarification answered: ${count} response${count === 1 ? '' : 's'}`, 'ok');
+    pending.resolve(true);
   }
 
   function chatReply(input) {
@@ -112,7 +212,10 @@
     fx.setConsoleLive(false);
   }
 
-  function cancelRun(quiet = false) {
+  function cancelRun(quiet = false, options = {}) {
+    if (!options.keepServerRun && AGS.engine.realrun && AGS.engine.realrun.interruptActive) {
+      Promise.resolve(AGS.engine.realrun.interruptActive()).catch(() => {});
+    }
     state.runId += 1;
     const pending = state.resume;
     finishRun();
@@ -121,6 +224,10 @@
       fx.log('Run cancelled', 'warn');
       fx.toast('Run cancelled');
     }
+  }
+
+  function interruptRun(quiet = false) {
+    cancelRun(quiet);
   }
 
   function chooseDeciderOverride(node, ctx, newLabel) {
@@ -168,15 +275,13 @@
     const pending = state.resume;
     if (!pending) return;
     const node = pending.node;
-    const label = node ? node.config.title : 'human step';
     state.reviewDecisions = state.reviewDecisions || {};
     if (node) state.reviewDecisions[node.id] = { action, note: note || '' };
     fx.log(`Human decision: ${action}${note ? ` — "${note}"` : ''}`, 'ok');
-    fx.pushChat('user', `Review (${label}): ${action}${note ? ` - ${note}` : ''}`);
     if (/reject|deny|refuse/.test(action)) {
       fx.log('Rejected: downstream steps will not run in this run.', 'warn');
       fx.toast('Run ended: reviewer rejected');
-      cancelRun(true);
+      cancelRun(true, { keepServerRun: true });
       return;
     }
     pending.resolve(true);
@@ -192,27 +297,34 @@
     } else if (node.type === 'decider') {
       fx.renderDeciderReview(node, ctx);
       pauseText = `Decision review: "${node.config.title}" (breakpoint)`;
+    } else if (node.type === 'ask') {
+      fx.renderAsk(node, ctx);
+      pauseText = `Clarification needed: "${node.config.title}"`;
     } else {
-      fx.toggleReview(false);
-      pauseText = `Breakpoint before "${node.config.title}"`;
+      fx.renderBreakpointPause(node, ctx);
+      pauseText = `Breakpoint before "${node.config.title}" - paused before it runs`;
     }
     fx.showPause(pauseText);
     const pauseLine = node.type === 'human'
       ? `Paused for human review: ${node.config.title}`
       : node.type === 'decider'
         ? `Paused for decision review: ${node.config.title} (breakpoint)`
-        : `Paused before ${node.config.title} (breakpoint)`;
+        : node.type === 'ask'
+          ? `Paused for clarification: ${node.config.title}`
+          : `Breakpoint: paused before ${node.config.title}`;
     fx.log(pauseLine, 'warn');
-    fx.pushChat('system', pauseLine);
-    if (node.type === 'human') {
-      const items = fx.reviewInputs(node, ctx);
-      const first = items.find((i) => !i.muted && i.label !== 'Run input') || items.find((i) => !i.muted) || null;
-      if (first) fx.pushChat('system', `To review (${first.label}): ${String(first.text).slice(0, 140)}`);
+    if (node.type === 'ask') {
+      fx.pushChat('system', `${pauseLine} - answer in the pause bar to continue.`);
+    } else if (node.type !== 'human') {
+      fx.pushChat('system', node.type === 'decider'
+        ? pauseLine
+        : `${pauseLine}. Continue runs this node and the rest of the graph; Stop cancels this run.`);
     }
     return new Promise((resolve) => {
       const pending = {
         node,
         nodeId: node.id,
+        questions: ctx.questions || node.config.questions || [],
         resolve: (ok) => {
           if (state.resume !== pending) return;
           state.resume = null;
@@ -256,6 +368,7 @@
     state.nodeStatus = {};
     state.edgeStatus = {};
     state.nodeOutput = {};
+    state.askDecisions = {};
     fx.renderAll();
     fx.setRunButton(true);
     fx.setConsoleLive(true);
@@ -266,8 +379,11 @@
     for (const [idx, step] of plan.steps.entries()) {
       if (runId !== state.runId) return { cancelled: true };
       const node = step.node;
-      if (state.breakpoints.has(node.id) || node.type === 'human') {
-        const ok = await pauseRun(node, { plan, steps: plan.steps, idx, input: opts.input });
+      if (state.breakpoints.has(node.id) || node.type === 'human' || node.type === 'ask') {
+        const ok = await pauseRun(node, {
+          plan, steps: plan.steps, idx, input: opts.input,
+          questions: step.questions || (node.type === 'ask' ? (node.config.questions || []) : []),
+        });
         if (!ok || runId !== state.runId) return { cancelled: true };
       }
       if (step.edge) {
@@ -289,7 +405,10 @@
       await sleep(speed);
       if (runId !== state.runId) return { cancelled: true };
 
-      const out = mockOutput(node, { input: opts.input, decisions: plan.decisions || {} });
+      const out = step.simOut || mockOutput(node, {
+        input: opts.input, decisions: plan.decisions || {},
+        questions: step.questions || [],
+      });
       state.nodeOutput[node.id] = out;
       fx.setNodeStatus(node.id, 'done');
       tracePost(nodeRecord({
@@ -319,16 +438,35 @@
     return { cancelled: false, plan, secs };
   }
 
-  async function runGraph() {
+  function realExecutionMissing() {
+    return AGS.core.http.isServedOrigin()
+      && !(AGS.engine.realrun && AGS.engine.realrun.isServed());
+  }
+
+  async function runGraph(options = {}) {
     if (state.running) { cancelRun(); return; }
     fx.openConsole();
+    if (fx.isStalePage && fx.isStalePage()) {
+      const msg = 'Studio files changed since this page loaded. Reload before running.';
+      fx.log(msg, 'error');
+      fx.toast(msg, true);
+      return { error: msg };
+    }
     if (AGS.engine.realrun && AGS.engine.realrun.isServed()) {
+      const messages = options && Array.isArray(options.messages) ? options.messages : null;
       const res = await AGS.engine.realrun.execute({
-        input: state.lastMessage, fx, pauseRun, finishRun,
+        input: messages ? { messages } : state.lastMessage, fx, pauseRun, finishRun,
+        chatOutputs: !!(options && options.chat),
       });
       if (res.cancelled || res.error) return res;
       fx.toast('Run complete');
       return res;
+    }
+    if (realExecutionMissing()) {
+      const msg = 'Real execution module did not load on this served page. Reload before running; no mock run was started.';
+      fx.log(msg, 'error');
+      fx.toast(msg, true);
+      return { error: msg };
     }
     const plan = await planRun(state.lastMessage);
     if (plan.error) {
@@ -346,6 +484,18 @@
   async function runNodeTest(node) {
     if (state.running) { fx.toast('Wait for the current run to finish', true); return; }
     fx.openConsole();
+    if (fx.isStalePage && fx.isStalePage()) {
+      const msg = 'Studio files changed since this page loaded. Reload before testing a node.';
+      fx.log(msg, 'error');
+      fx.toast(msg, true);
+      return;
+    }
+    if (realExecutionMissing() && (node.type === 'llm' || node.type === 'decider')) {
+      const msg = 'Real execution module did not load on this served page. Reload before testing a node.';
+      fx.log(msg, 'error');
+      fx.toast(msg, true);
+      return;
+    }
     fx.setSelection('node', node.id);
     fx.setNodeStatus(node.id, 'running');
     const tTest = performance.now();
@@ -408,9 +558,11 @@
     planRun,
     finishRun,
     cancelRun,
+    interruptRun,
     chooseDeciderOverride,
     idxSafe,
     chooseReview,
+    chooseAsk,
     pauseRun,
     continueRun,
     noteDeciderFallback,

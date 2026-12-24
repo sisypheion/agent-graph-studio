@@ -52,6 +52,28 @@
       purpose: "Pauses the run for a person's decision, like a LangGraph interrupt: the graph waits until they act, then continues with the chosen action, and reject ends the run.",
       defaults: { title: 'Human review', prompt: 'Approve the output before it continues.', actions: ['approve', 'edit', 'reject'], writes: [] },
     },
+    recall: {
+      label: 'Recall memory', color: '#38bdf8', desc: 'Read local user memory',
+      purpose: "Reads matching items from the local memory vault into state. Only opaque item ids are kept in run snapshots; values stay local and deleted items are not revived.",
+      defaults: { title: 'Recall memory', keys: [], keywords: [], writes: ['user_memory', 'memory_used'] },
+    },
+    gap: {
+      label: 'Gap check', color: '#e879f9', desc: 'Find missing information',
+      purpose: "Checks declared field questions against collected answers and asked fields. Returns needs_more with 1-3 questions, sufficient when nothing is missing, or insufficient at the round cap or after a critical field is unknown.",
+      defaults: {
+        title: 'Gap check',
+        fields: [],
+        criticalFields: [],
+        maxQuestions: 3,
+        maxRounds: 2,
+        writes: ['info_status', 'missing_info', 'questions'],
+      },
+    },
+    ask: {
+      label: 'Ask user', color: '#c084fc', desc: 'Pause for clarification',
+      purpose: "Pauses the run and asks the user the current gap-check questions. Answers, Unknown and Skip are stored for this run only; durable answers are saved to the local vault only when the user confirms.",
+      defaults: { title: 'Ask user', questions: [], writes: ['answers', 'asked_fields', 'clarify_round'] },
+    },
     memory: {
       label: 'Checkpointer', color: '#22d3ee', desc: 'State persistence',
       purpose: "A checkpointer (MemorySaver in LangGraph): it names the thread key that persists state between steps. Attach it as a resource; it cannot sit on the flow path.",
@@ -69,9 +91,24 @@
     },
   };
 
+  /* Built agents appear as Agent cards in a department overview. The card is
+     still an LLM node underneath (same ports, execution and config); this is
+     presentation only, not a palette node type. */
+  const AGENT_CARD = { label: 'Agent', color: '#a78bfa' };
+  function isAgentCard(node) {
+    return !!(node && node.type === 'llm' && node.config && node.config.agentCard === true && node.config.agentId);
+  }
+
   const hasInput = (t) => t !== 'start';
   const hasOutput = (t) => t !== 'end' && t !== 'memory';
 
+  /* Short reviewer brief used when a human node has no prompt of its own. */
+  function humanPrompt(anchorTitle, relation = 'after') {
+    const anchor = String(anchorTitle || '').trim();
+    if (anchor && relation !== 'before') return `Review the output from ${anchor} before continuing.`;
+    return 'Review the incoming output before continuing.';
+  }
+
   AGS.domain = AGS.domain || {};
-  AGS.domain.vocabulary = { TOOLS, ACTIONS, NODE_TYPES, hasInput, hasOutput };
+  AGS.domain.vocabulary = { TOOLS, ACTIONS, NODE_TYPES, AGENT_CARD, isAgentCard, hasInput, hasOutput, humanPrompt };
 })(globalThis.AGS = globalThis.AGS || {});

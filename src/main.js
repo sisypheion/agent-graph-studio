@@ -27,8 +27,10 @@ const { setSelection, renderInspector } = AGS.ui.inspector;
 const { renderPalette } = AGS.ui.palette;
 const { openConsole, log, toast } = AGS.ui.console;
 const { pushChat, renderChat, switchConsoleTab } = AGS.ui.chat;
+const documents = AGS.ui.documents;
+const ask = AGS.ui.ask;
 const {
-  toggleReview, reviewInputs, renderHumanReview, renderDeciderReview, hidePause,
+  toggleReview, reviewInputs, renderHumanReview, renderDeciderReview, renderBreakpointPause, hidePause,
 } = AGS.ui.review;
 
 /* ---------------- feature modules ---------------- */
@@ -38,6 +40,7 @@ const departmentsFeat = AGS.features.departments;
 const templatesFeat = AGS.features.templates;
 const libraryFeat = AGS.features.library;
 const trailsFeat = AGS.features.trails;
+const memoryFeat = AGS.features.memory;
 const copilotTools = AGS.features.copilot.tools;
 const copilotRules = AGS.features.copilot.rules;
 const copilotPlanner = AGS.features.copilot.plannerModel;
@@ -47,7 +50,7 @@ const copilotDrawer = AGS.features.copilot.drawer;
 const { deciderFeedOf } = AGS.engine.decider;
 const {
   planRun, chatReply, executePlan, runNodeTest,
-  finishRun, cancelRun, chooseDeciderOverride, chooseReview, continueRun,
+  finishRun, cancelRun, interruptRun, chooseDeciderOverride, chooseReview, continueRun, chooseAsk,
 } = AGS.engine.run;
 
 AGS.domain.graph.configure({ getState: () => state });
@@ -121,24 +124,45 @@ AGS.ui.drag.configure({
   expandAgentIntoNode: resourcesFeat.expandAgentIntoNode,
   toast,
 });
-AGS.ui.review.configure({ chooseReview, chooseDeciderOverride, continueRun, cancelRun });
+AGS.ui.review.configure({
+  chooseReview, chooseDeciderOverride, cancelRun,
+  continueRun: () => {
+    const node = state.resume && state.resume.node;
+    if (node && node.type === 'ask') { ask.submit(); return; }
+    continueRun();
+  },
+});
+AGS.ui.ask.configure({
+  chooseAsk,
+  saveMemory: (items) => memoryFeat.saveRemembered(items),
+  log,
+  toast,
+});
+AGS.features.memory.configure({ log, toast });
 AGS.ui.chat.configure({
   planRun, executePlan, finishRun, chatReply, runGraph: AGS.engine.run.runGraph,
+  interruptRun,
+  chatScope: () => AGS.features.departments.chatScope(),
+  chatView: () => AGS.features.departments.chatView(),
 });
 AGS.engine.run.configure({
+  isStalePage: () => AGS.ui.buildGuard.isStale(),
   setNodeStatus,
   setRunButton,
   setConsoleLive,
   showPause,
   hidePause,
   toggleReview,
-  renderHumanReview,
-  renderDeciderReview,
+  renderHumanReview: (node, ctx) => { resetPauseLabel(); renderHumanReview(node, ctx); },
+  renderDeciderReview: (node, ctx) => { resetPauseLabel(); renderDeciderReview(node, ctx); },
+  renderBreakpointPause: (node, ctx) => { resetPauseLabel(); renderBreakpointPause(node, ctx); },
   reviewInputs,
+  renderAsk: (node, ctx) => ask.render(node, ctx),
   openConsole,
   log,
   toast,
   pushChat,
+  addDocument: (doc) => documents.add(doc),
   renderAll,
   renderEdges,
   renderInspector,
@@ -185,12 +209,19 @@ function setNodeStatus(id, status) {
   if (el) el.dataset.status = status;
 }
 
+function resetPauseLabel() {
+  const btn = document.getElementById('pause-continue');
+  if (btn) btn.textContent = 'Continue';
+}
+
 function setRunButton(running) {
   const btn = document.getElementById('btn-run');
   btn.classList.toggle('running', running);
   btn.innerHTML = running
     ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg><span>Stop</span>`
     : `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5z"></path></svg><span>Run</span>`;
+  if (AGS.ui.chat && AGS.ui.chat.renderCompose) AGS.ui.chat.renderCompose();
+  if (!running && AGS.ui.chat && AGS.ui.chat.onRunFinished) AGS.ui.chat.onRunFinished();
 }
 
 function showPause(text) {
@@ -207,7 +238,8 @@ function setConsoleLive(live) {
 /* ============================================================
    export / import / persistence
    ============================================================ */
-function applyGraph(graph, doFit = true) {
+function applyGraph(graph, doFit = true, options = {}) {
+  state.queuedChat = [];
   if (state.running) cancelRun(true);
   servedGraphFeat.clearTarget();
   state.name = graph.name;
@@ -219,8 +251,9 @@ function applyGraph(graph, doFit = true) {
   state.nodeStatus = {};
   state.edgeStatus = {};
   state.nodeOutput = {};
-  state.chat = [];
+  if (!(options && options.preserveChat)) state.chat = [];
   graphNameEl.value = state.name;
+  documents.clear();
   renderAll();
   renderChat();
   if (doFit) requestAnimationFrame(fitView);
@@ -230,6 +263,9 @@ function applyGraph(graph, doFit = true) {
    boot
    ============================================================ */
 async function init() {
+  AGS.ui.buildGuard.bind();
+  documents.bind();
+  ask.bind();
   resourcesFeat.bind();
   servedGraphFeat.bind();
   renderPalette();
@@ -238,6 +274,7 @@ async function init() {
   resourcesFeat.loadDesignComponents();
   copilotDrawer.bind();
   trailsFeat.bind();
+  memoryFeat.bind();
   libraryFeat.bind();
   templatesFeat.bind();
   departmentsFeat.applyGraph = applyGraph;
@@ -246,7 +283,12 @@ async function init() {
   const catalog = await refreshLocalModels();
   const saved = loadSaved();
   const graph = (saved && normalizeGraph(saved)) || seedGraph();
+  const migrated = saved ? templatesFeat.migrateSavedGraph(graph) : false;
   applyGraph(graph);
+  if (migrated) {
+    log('Health triage Intake max tokens updated from 256 to 1024.', 'info');
+    saveState();
+  }
   if (Array.isArray(graph.remaps) && graph.remaps.length) {
     const grouped = new Map();
     graph.remaps.forEach((r) => {

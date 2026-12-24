@@ -291,7 +291,7 @@ back as a question rather than a guess.
 
 | Tool | Arguments | Effect |
 |---|---|---|
-| `add_node` | `type`, `title?`, `after?` | Adds a node, optionally beside an anchor; returns the new id as `@new` |
+| `add_node` | `type`, `title?`, `after?`, `prompt?` | Adds a node, optionally beside an anchor; human nodes take a short `prompt` summary of what to review; returns the new id as `@new` |
 | `connect` | `from`, `to`, `port?`, `kind?` | Wires two nodes; router branch defaults to the first, or name one |
 | `rename_node` | `node`, `name` | Renames one node |
 | `rename_graph` | `name` | Renames the project |

@@ -4,7 +4,7 @@
   AGS.features = AGS.features || {};
   AGS.features.copilot = AGS.features.copilot || {};
 
-  const { NODE_TYPES } = AGS.domain.vocabulary;
+  const { NODE_TYPES, humanPrompt } = AGS.domain.vocabulary;
 
   const COPILOT_CAPS = 'I can add, rename or delete nodes, wire ports, add state channels, set breakpoints, load a template, tidy the layout and validate. Try: "Add a human review after Draft reply" or "Add state channel plan as list".';
 
@@ -67,7 +67,9 @@
         }
         rest = rest.replace(/^(?:called|named|titled)\s+/i, '').trim();
         const title = rest ? titleCaseName(rest) : NODE_TYPES[type].defaults.title;
-        calls.push({ tool: 'add_node', args: { type, title, after: anchor || undefined } });
+        const args = { type, title, after: anchor || undefined };
+        if (type === 'human') args.prompt = humanPrompt(anchor, relation || 'after');
+        calls.push({ tool: 'add_node', args });
         if (anchor) {
           calls.push({
             tool: 'connect',

@@ -213,6 +213,21 @@
         parts.push(fieldWrap('Prompt', `<textarea data-field="prompt" rows="3">${esc(c.prompt)}</textarea>`));
         parts.push(chips('actions', 'Allowed actions', ACTIONS));
         break;
+      case 'recall':
+        parts.push(fieldWrap('Key slots', `<input type="text" data-list="keys" value="${esc((c.keys || []).join(', '))}" placeholder="health.allergies, health.medications">`));
+        parts.push(fieldWrap('Keywords', `<input type="text" data-list="keywords" value="${esc((c.keywords || []).join(', '))}" placeholder="allergy, medication">`));
+        break;
+      case 'gap':
+        parts.push(fieldWrap('Fields (JSON or comma list)', `<textarea data-gap-fields rows="5" placeholder='[{"field":"red_flags","text":"Any red flags?","why":"urgent safety"}]'>${esc(JSON.stringify(c.fields || []))}</textarea>
+        <span class="field-hint">Each entry needs field and text; durable answers may set kind and key.</span>`));
+        parts.push(fieldWrap('Critical fields', `<input type="text" data-list="criticalFields" value="${esc((c.criticalFields || []).join(', '))}" placeholder="red_flags">`));
+        parts.push(num('Max questions', 'Max questions', 1));
+        parts.push(num('Max rounds', 'Max rounds', 1));
+        break;
+      case 'ask':
+        parts.push(fieldWrap('Fallback questions (JSON)', `<textarea data-ask-questions rows="4" placeholder='[{"field":"duration","text":"How long has this lasted?"}]'>${esc(JSON.stringify(c.questions || []))}</textarea>
+        <span class="field-hint">Used only when the preceding Gap check wrote no questions.</span>`));
+        break;
       case 'memory':
         parts.push(select('backend', 'Backend', ['memory', 'sqlite', 'postgres']));
         parts.push(text('threadId', 'Thread id'));
@@ -227,7 +242,7 @@
       default:
         break;
     }
-    if (['llm', 'decider', 'tool', 'human', 'file'].includes(node.type)) {
+    if (['llm', 'decider', 'tool', 'human', 'file', 'recall', 'gap', 'ask'].includes(node.type)) {
       parts.push(fieldWrap('State writes',
         `<input type="text" data-writes value="${esc((c.writes || []).join(', '))}" placeholder="messages, category">
        <span class="field-hint">Channels this node updates. Undeclared keys are flagged by Validate.</span>`));
@@ -344,6 +359,19 @@
         renderEdges();
         saveStateSoon();
         if (key === 'inputSource' || key === 'systemSource') renderInspector();
+      });
+    });
+
+    dom.inspectorEl.querySelectorAll('[data-gap-fields], [data-ask-questions]').forEach((el) => {
+      el.addEventListener('input', () => {
+        try {
+          const parsed = JSON.parse(el.value);
+          if (Array.isArray(parsed)) {
+            node.config[el.dataset.gapFields != null ? 'fields' : 'questions'] = parsed;
+            renderNodes();
+            saveStateSoon();
+          }
+        } catch { /* keep editing until the JSON parses */ }
       });
     });
 

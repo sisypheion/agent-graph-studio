@@ -122,6 +122,16 @@ class StubModel:
         return {"message": {"role": "assistant", "content": "done"}}
 
 
+class RecordingChatModel(StubModel):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def chat(self, model, messages, **kwargs):
+        self.calls.append([dict(message) for message in messages])
+        return {"message": {"role": "assistant", "content": f"answer {len(self.calls)}"}}
+
+
 class ExecutorTest(unittest.TestCase):
     def test_real_http_adapters_and_human_approval(self):
         chat_requests = []
@@ -209,6 +219,7 @@ class ExecutorTest(unittest.TestCase):
             self.assertEqual(run.pending_human, "review")
             self.assertEqual(run.state["category"], "billing")
             self.assertEqual(len(chat_requests), 2)
+            self.assertTrue(all(req.get("think") is False for req in chat_requests))
             self.assertEqual(
                 [event["node_id"] for event in run.events if event["status"] == "done"],
                 ["start", "classify", "route", "agent"],
@@ -223,6 +234,52 @@ class ExecutorTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+
+    def test_second_llm_node_ends_with_a_user_turn(self):
+        graph = {
+            "name": "two-llm",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "first",
+                    "type": "llm",
+                    "config": {
+                        "title": "First",
+                        "model": "local-test",
+                        "system": "First step.",
+                        "writes": ["messages"],
+                    },
+                },
+                {
+                    "id": "second",
+                    "type": "llm",
+                    "config": {
+                        "title": "Second",
+                        "model": "local-test",
+                        "system": "Second step.",
+                        "writes": ["messages"],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "first", "kind": "flow"},
+                {"from": "first", "to": "second", "kind": "flow"},
+                {"from": "second", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = RecordingChatModel()
+        run = GraphExecutor(graph, model).run("Proposal for review")
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(run.result["messages"][-1]["content"], "answer 2")
+        self.assertEqual([m["role"] for m in model.calls[0]], ["system", "user"])
+        self.assertEqual(
+            [m["role"] for m in model.calls[1]],
+            ["system", "user", "assistant", "user"],
+        )
+        self.assertEqual(model.calls[1][2]["content"], "answer 1")
+        self.assertIn("Continue", model.calls[1][-1]["content"])
 
     def test_human_rejection_stops_before_end(self):
         graph = vertical_slice_graph()
@@ -244,6 +301,176 @@ class ExecutorTest(unittest.TestCase):
         self.assertEqual(run.status, "completed")
         self.assertIsNone(run.pending_human)
         self.assertFalse(any(event["node_id"] == "agent" for event in run.events))
+
+    def test_fan_out_runs_every_branch_and_combines_end_output(self):
+        labels = ["FIRE Critic", "Risk Critic", "Tax Critic"]
+        graph = {
+            "name": "overview-test",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                *[
+                    {
+                        "id": f"agent-{index}",
+                        "type": "llm",
+                        "config": {
+                            "title": label,
+                            "model": "local-test",
+                            "system": f"You are {label}.",
+                            "writes": ["messages"],
+                        },
+                    }
+                    for index, label in enumerate(labels)
+                ],
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": f"agent-{index}", "kind": "flow"}
+                for index in range(len(labels))
+            ]
+            + [
+                {"from": f"agent-{index}", "to": "end", "kind": "flow"}
+                for index in range(len(labels))
+            ],
+        }
+
+        class BranchModel(StubModel):
+            def __init__(self):
+                super().__init__()
+                self.calls = []
+
+            def chat(self, model, messages, **kwargs):
+                self.calls.append([dict(message) for message in messages])
+                joined = " ".join(message["content"] for message in messages)
+                label = next(label for label in labels if label in joined)
+                return {"message": {"role": "assistant", "content": f"{label} response"}}
+
+        model = BranchModel()
+        run = GraphExecutor(graph, model).run("Assess the portfolio")
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(len(model.calls), len(labels))
+        for call in model.calls:
+            self.assertEqual([message["role"] for message in call], ["system", "user"])
+            self.assertEqual(call[-1]["content"], "Assess the portfolio")
+        end_events = [
+            event for event in run.events if event["node_id"] == "end" and event["status"] == "done"
+        ]
+        self.assertEqual(len(end_events), 1)
+        expected = "\n\n".join(
+            f"{label}:\n\n{label} response" for label in labels
+        )
+        self.assertEqual(end_events[0]["output"]["output"], expected)
+        self.assertEqual(
+            [message["content"] for message in run.result["messages"]],
+            ["Assess the portfolio", *[f"{label} response" for label in labels]],
+        )
+
+    def test_fan_out_receives_prior_overview_history(self):
+        graph = {
+            "name": "overview-history-test",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "agent-a",
+                    "type": "llm",
+                    "config": {
+                        "title": "Agent A",
+                        "model": "local-test",
+                        "system": "You are Agent A.",
+                        "writes": ["messages"],
+                    },
+                },
+                {
+                    "id": "agent-b",
+                    "type": "llm",
+                    "config": {
+                        "title": "Agent B",
+                        "model": "local-test",
+                        "system": "You are Agent B.",
+                        "writes": ["messages"],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "agent-a", "kind": "flow"},
+                {"from": "start", "to": "agent-b", "kind": "flow"},
+                {"from": "agent-a", "to": "end", "kind": "flow"},
+                {"from": "agent-b", "to": "end", "kind": "flow"},
+            ],
+        }
+        history = [
+            {"role": "user", "content": "Earlier question"},
+            {"role": "assistant", "content": "Earlier overview answer"},
+            {"role": "user", "content": "Follow-up question"},
+        ]
+        model = RecordingChatModel()
+        run = GraphExecutor(graph, model).run({"messages": history})
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(len(model.calls), 2)
+        for call in model.calls:
+            self.assertEqual(
+                [message["role"] for message in call],
+                ["system", "user", "assistant", "user"],
+            )
+            self.assertEqual(
+                [message["content"] for message in call[1:]],
+                ["Earlier question", "Earlier overview answer", "Follow-up question"],
+            )
+        self.assertEqual(
+            [message["content"] for message in run.result["messages"]],
+            [
+                "Earlier question",
+                "Earlier overview answer",
+                "Follow-up question",
+                "answer 1",
+                "answer 2",
+            ],
+        )
+
+    def test_llm_reports_truncation_from_done_reason(self):
+        class TruncatedModel(StubModel):
+            def chat(self, *args, **kwargs):
+                return {
+                    "message": {"role": "assistant", "content": "cut"},
+                    "done_reason": "length",
+                }
+
+        graph = {
+            "name": "truncation",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "draft",
+                    "type": "llm",
+                    "config": {
+                        "title": "Draft",
+                        "model": "local-test",
+                        "maxTokens": 2,
+                        "writes": ["messages"],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "draft", "kind": "flow"},
+                {"from": "draft", "to": "end", "kind": "flow"},
+            ],
+        }
+
+        def draft_done(run):
+            return next(
+                event for event in run.events
+                if event["node_id"] == "draft" and event["status"] == "done"
+            )
+
+        truncated = GraphExecutor(graph, TruncatedModel()).run("hi")
+        self.assertEqual(truncated.status, "completed")
+        self.assertTrue(draft_done(truncated)["output"].get("truncated"))
+        normal = GraphExecutor(graph, StubModel()).run("hi")
+        self.assertNotIn("truncated", draft_done(normal)["output"])
 
     def test_validation_errors_are_refused_before_execution(self):
         with self.assertRaises(GraphValidationError):

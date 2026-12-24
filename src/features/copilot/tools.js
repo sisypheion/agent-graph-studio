@@ -7,7 +7,7 @@
   const { clone, uid } = AGS.core.util;
   const { state } = AGS.core.store;
   const { graphJson, mkNode } = AGS.domain.graph;
-  const { NODE_TYPES, hasInput, hasOutput } = AGS.domain.vocabulary;
+  const { NODE_TYPES, hasInput, hasOutput, humanPrompt } = AGS.domain.vocabulary;
   const { SCHEMA_TYPES } = AGS.domain.schema;
   const { freeSpot, tidy } = AGS.domain.layout;
   const { addEdge, deleteNode } = AGS.domain.mutations;
@@ -96,6 +96,10 @@
       }
       const pos = freeSpot(anchor);
       const overrides = args.title ? { title: String(args.title) } : {};
+      if (type === 'human') {
+        const given = typeof args.prompt === 'string' ? args.prompt.trim().slice(0, 240) : '';
+        overrides.prompt = given || humanPrompt(anchor ? anchor.config.title : '');
+      }
       const node = mkNode(type, pos.x, pos.y, uid(type), overrides);
       state.nodes.push(node);
       copilotLastNew = node.id;

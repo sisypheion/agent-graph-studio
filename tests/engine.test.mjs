@@ -83,6 +83,7 @@ function stubRunHooks(overrides = {}) {
     toggleReview: (open) => calls.push(['toggleReview', open]),
     renderHumanReview: (node) => calls.push(['renderHumanReview', node.id]),
     renderDeciderReview: (node) => calls.push(['renderDeciderReview', node.id]),
+    renderBreakpointPause: (node) => calls.push(['renderBreakpointPause', node.id]),
     reviewInputs: () => [{ label: 'Draft', text: 'Draft content' }],
     openConsole: () => calls.push(['openConsole']),
     log: (message, level) => calls.push(['log', message, level]),
@@ -500,15 +501,14 @@ test('pauseRun, continueRun and chooseReview pause, approve, edit and reject', a
   assert.deepEqual(state.selection, { kind: null, id: null });
   assert.equal(state.resume.node.id, 'review');
   assert.equal(state.nodeStatus.review, 'paused');
-  assert.deepEqual(calls.slice(0, 6), [
+  assert.deepEqual(calls.slice(0, 5), [
     ['setNodeStatus', 'review', 'paused'],
     ['openConsole'],
     ['renderHumanReview', 'review'],
     ['showPause', 'Human review required: "Review"'],
     ['log', 'Paused for human review: Review', 'warn'],
-    ['pushChat', 'system', 'Paused for human review: Review'],
   ]);
-  assert.deepEqual(calls[6], ['pushChat', 'system', 'To review (Draft): Draft content']);
+  assert.equal(calls.some((c) => c[0] === 'pushChat'), false);
 
   runEngine.chooseReview('approve', '');
   assert.equal(await approved, true);
@@ -527,9 +527,7 @@ test('pauseRun, continueRun and chooseReview pause, approve, edit and reject', a
   assert.deepEqual(calls.find((c) => c[0] === 'log' && c[1].startsWith('Human decision')), [
     'log', 'Human decision: edit — "tighten wording"', 'ok',
   ]);
-  assert.deepEqual(calls.find((c) => c[0] === 'pushChat' && c[1] === 'user'), [
-    'pushChat', 'user', 'Review (Review): edit - tighten wording',
-  ]);
+  assert.equal(calls.some((c) => c[0] === 'pushChat' && c[1] === 'user'), false);
 
   calls.length = 0;
   const rejected = runEngine.pauseRun(human, { plan, steps: plan.steps, idx: 0, input: 'Where is my refund?' });
@@ -585,10 +583,14 @@ test('pauseRun distinguishes breakpoint and decision-review text; chooseDeciderO
     calls.length = 0;
     const writer = nodeById('writer');
     const bp = runEngine.pauseRun(writer, { plan, steps: plan.steps, idx: 5, input: 'Where is my refund?' });
-    assert.equal(calls.some((c) => c[0] === 'toggleReview' && c[1] === false), true);
-    assert.deepEqual(calls.find((c) => c[0] === 'showPause'), ['showPause', 'Breakpoint before "Draft reply"']);
-    assert.deepEqual(calls.find((c) => c[0] === 'log' && c[1].startsWith('Paused before')), [
-      'log', 'Paused before Draft reply (breakpoint)', 'warn',
+    assert.deepEqual(calls.find((c) => c[0] === 'renderBreakpointPause'), ['renderBreakpointPause', 'writer']);
+    assert.equal(calls.some((c) => c[0] === 'toggleReview' && c[1] === false), false);
+    assert.deepEqual(calls.find((c) => c[0] === 'showPause'), ['showPause', 'Breakpoint before "Draft reply" - paused before it runs']);
+    assert.deepEqual(calls.find((c) => c[0] === 'log' && c[1].startsWith('Breakpoint:')), [
+      'log', 'Breakpoint: paused before Draft reply', 'warn',
+    ]);
+    assert.deepEqual(calls.find((c) => c[0] === 'pushChat' && c[1] === 'system' && c[2].includes('Continue')), [
+      'pushChat', 'system', 'Breakpoint: paused before Draft reply. Continue runs this node and the rest of the graph; Stop cancels this run.',
     ]);
     runEngine.continueRun();
     assert.equal(await bp, true);

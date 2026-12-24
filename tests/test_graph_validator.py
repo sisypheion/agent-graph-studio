@@ -70,6 +70,39 @@ class GraphValidatorTests(unittest.TestCase):
         self.assertTrue(findings(issues, "warn", "Conditional loop detected"))
         self.assertFalse(findings(issues, "error", "Cycle detected"))
 
+    def test_gap_ask_router_loop_is_conditional(self) -> None:
+        graph = load_fixture()
+        graph["nodes"].extend(
+            [
+                {"id": "ask", "type": "ask", "config": {"title": "Ask", "writes": []}},
+                {"id": "gap", "type": "gap", "config": {"title": "Gap", "writes": []}},
+                {
+                    "id": "gap_router",
+                    "type": "router",
+                    "config": {
+                        "title": "Gap route",
+                        "routes": [
+                            {"id": "more", "label": "needs_more", "expr": "info_status == 'needs_more'"},
+                            {"id": "ok", "label": "sufficient", "expr": "True"},
+                        ],
+                        "writes": [],
+                    },
+                },
+            ]
+        )
+        graph["edges"].extend(
+            [
+                {"from": "writer", "to": "gap", "kind": "flow"},
+                {"from": "gap", "to": "gap_router", "kind": "flow"},
+                {"from": "gap_router", "to": "ask", "fromPort": "more", "kind": "flow"},
+                {"from": "ask", "to": "gap", "kind": "flow"},
+                {"from": "gap_router", "to": "end", "fromPort": "ok", "kind": "flow"},
+            ]
+        )
+        issues = validate_graph(graph)
+        self.assertTrue(findings(issues, "warn", "Conditional loop detected"))
+        self.assertFalse(findings(issues, "error", "Cycle detected"))
+
     def test_external_template_binding_is_valid(self) -> None:
         graph = {
             "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],

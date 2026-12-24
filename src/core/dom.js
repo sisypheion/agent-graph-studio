@@ -15,6 +15,8 @@
     consoleBodyEl: 'console-body',
     consoleDotEl: 'console-dot',
     runsBodyEl: 'runs-body',
+    reportsBodyEl: 'reports-body',
+    documentsBodyEl: 'documents-body',
     graphNameEl: 'graph-name',
     statsEl: 'graph-stats',
     emptyEl: 'canvas-empty',

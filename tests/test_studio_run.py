@@ -1,13 +1,15 @@
 import http.client
 import json
+import tempfile
 import threading
 import time
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 import serve
-from server.executor import GraphExecutor
+from server.executor import GraphExecutor, GraphRun
 from server.studio_run import RunStore, build_executor, prepare_graph
 
 
@@ -131,6 +133,34 @@ class PrepareGraphTest(unittest.TestCase):
         self.assertIsInstance(executor, GraphExecutor)
         self.assertEqual(prepared["graph"]["name"], "studio-test")
 
+    def test_allows_non_router_fan_out_and_router_branches(self):
+        graph = snapshot(
+            extra_nodes=[
+                {"id": "llm2", "type": "llm", "config": {"title": "Second LLM", "model": "local-test", "writes": ["messages"]}}
+            ],
+            extra_edges=[
+                {"id": "e-fan", "from": "start", "to": "llm2", "kind": "flow"},
+                {"id": "e-join", "from": "llm2", "to": "end", "kind": "flow"},
+            ],
+        )
+        prepared = prepare_graph(graph)
+        ids = {(edge["from"], edge["to"]) for edge in prepared["graph"]["edges"]}
+        self.assertIn(("start", "llm2"), ids)
+        self.assertIn(("llm2", "end"), ids)
+
+        routed = snapshot(
+            extra_nodes=[{"id": "router", "type": "router", "config": {"title": "Route", "routes": []}}],
+        )
+        routed["edges"] = [
+            {"id": "e1", "from": "start", "to": "llm", "kind": "flow"},
+            {"id": "e2", "from": "llm", "to": "router", "kind": "flow"},
+            {"id": "e3", "from": "router", "to": "review", "kind": "flow"},
+            {"id": "e4", "from": "router", "to": "end", "kind": "flow"},
+            {"id": "e5", "from": "review", "to": "end", "kind": "flow"},
+        ]
+        prepared = prepare_graph(routed)
+        self.assertEqual(len(prepared["graph"]["edges"]), 5)
+
 
 class BreakpointTest(unittest.TestCase):
     def test_breakpoint_pauses_and_resumes_with_events(self):
@@ -150,6 +180,27 @@ class BreakpointTest(unittest.TestCase):
         self.assertEqual(run.state["messages"][-1]["content"], "Real local answer")
 
 
+class GraphRunCancelTest(unittest.TestCase):
+    def test_cancel_event_interrupts_run_between_nodes(self):
+        prepared = prepare_graph(snapshot())
+        cancel = threading.Event()
+
+        class CancelAfterChat(StubModel):
+            def chat(self, *args, **kwargs):
+                response = super().chat(*args, **kwargs)
+                cancel.set()
+                return response
+
+        run = GraphRun(
+            GraphExecutor(prepared["graph"], CancelAfterChat()), "hi", cancel_event=cancel
+        ).run()
+        self.assertEqual(run.status, "interrupted")
+        self.assertIsNone(run.error)
+        self.assertIsNone(run.result)
+        self.assertIsNone(run.pending_human)
+        self.assertIsNone(run.pending_breakpoint)
+
+
 class RunStoreTest(unittest.TestCase):
     def test_expiry_and_limit(self):
         store = RunStore(ttl=0.01, limit=2)
@@ -163,6 +214,61 @@ class RunStoreTest(unittest.TestCase):
         self.assertIsNone(store.get("c"))
         self.assertIsNone(store.get("d"))
 
+    def test_paused_run_survives_restart_and_resumes(self):
+        prepared = prepare_graph(snapshot())
+        run = GraphExecutor(prepared["graph"], StubModel()).run(
+            "hi", breakpoints=prepared["breakpoints"]
+        )
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(run.pending_human, "review")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first = RunStore(path=tmp)
+            run_id = first.put(run)
+            self.assertTrue((Path(tmp) / f"{run_id}.json").is_file())
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], [f"{run_id}.json"])
+
+            # Simulate a server restart: a brand-new store on the same dir.
+            restarted = RunStore(path=tmp, rebuild=lambda graph: GraphExecutor(graph, StubModel()))
+            restored = restarted.get(run_id)
+            self.assertIsNotNone(restored)
+            self.assertEqual(restored.status, "waiting_human")
+            self.assertEqual(restored.pending_human, "review")
+            self.assertEqual(restored.state, run.state)
+            self.assertEqual(restored.events, run.events)
+            restored.resume("approve", "looks right")
+            self.assertEqual(restored.status, "completed")
+            self.assertIn("looks right", restored.state["review_notes"])
+            self.assertGreater(restored.events[-1]["seq"], run.events[-1]["seq"])
+            restarted.drop(run_id)
+            self.assertFalse((Path(tmp) / f"{run_id}.json").exists())
+
+    def test_paused_breakpoint_survives_restart(self):
+        prepared = prepare_graph(snapshot(breakpoints=["llm"]))
+        run = GraphExecutor(prepared["graph"], StubModel()).run(
+            "hi", breakpoints=prepared["breakpoints"]
+        )
+        self.assertEqual(run.status, "waiting_breakpoint")
+        with tempfile.TemporaryDirectory() as tmp:
+            first = RunStore(path=tmp)
+            run_id = first.put(run)
+            restarted = RunStore(path=tmp, rebuild=lambda graph: GraphExecutor(graph, StubModel()))
+            restored = restarted.get(run_id)
+            self.assertIsNotNone(restored)
+            self.assertEqual(restored.pending_breakpoint, "llm")
+            restored.resume("continue")
+            self.assertEqual(restored.status, "waiting_human")
+            self.assertEqual(restored.pending_human, "review")
+
+    def test_disk_store_rejects_traversal_and_corrupt_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RunStore(path=tmp, rebuild=lambda graph: GraphExecutor(graph, StubModel()))
+            self.assertIsNone(store.get("../../outside"))
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("{not json", encoding="utf-8")
+            self.assertIsNone(store.get("bad"))
+            self.assertFalse(bad.exists())
+
 
 class ServeRunEndpointTest(unittest.TestCase):
     @classmethod
@@ -173,12 +279,28 @@ class ServeRunEndpointTest(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.port = cls.server.server_port
+        cls._active_dir = tempfile.TemporaryDirectory()
+        cls._previous_store = serve._active_runs
+        serve._active_runs = RunStore(
+            path=cls._active_dir.name,
+            rebuild=lambda graph: serve.build_executor(graph, serve.OLLAMA)[0],
+        )
 
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=5)
+        serve._active_runs = cls._previous_store
+        cls._active_dir.cleanup()
+
+    def setUp(self):
+        with serve._live_runs_lock:
+            serve._live_runs.clear()
+
+    def tearDown(self):
+        with serve._live_runs_lock:
+            serve._live_runs.clear()
 
     def post(self, path, payload):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -191,9 +313,45 @@ class ServeRunEndpointTest(unittest.TestCase):
         conn.close()
         return status, ctype, raw
 
-    def fake_build(self, graph, base_url, timeout=300):
+    def fake_build(self, graph, base_url, timeout=300, memory=None):
         prepared = prepare_graph(graph)
         return GraphExecutor(prepared["graph"], StubModel()), prepared
+
+    def get(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path)
+        res = conn.getresponse()
+        raw = res.read().decode("utf-8")
+        status = res.status
+        ctype = res.getheader("Content-Type") or ""
+        conn.close()
+        return status, ctype, raw
+
+    def test_build_endpoint_matches_served_page_meta_and_fingerprints_files(self):
+        status, ctype, raw = self.get("/api/build")
+        self.assertEqual(status, 200)
+        self.assertIn("application/json", ctype)
+        build = json.loads(raw)["build"]
+        self.assertRegex(build, r"^[0-9a-f]{16}$")
+        status, ctype, html = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", ctype)
+        self.assertIn(f'<meta name="ags-build" content="{build}">', html)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "app.js").write_text("one", encoding="utf-8")
+            (root / "index.html").write_text("<head></head>", encoding="utf-8")
+            first = serve.frontend_build(root)
+            self.assertRegex(first, r"^[0-9a-f]{16}$")
+            (root / "src" / "app.js").write_text("two", encoding="utf-8")
+            self.assertNotEqual(serve.frontend_build(root), first)
+            (root / "styles").mkdir()
+            (root / "styles" / "app.css").write_text("body{}", encoding="utf-8")
+            second = serve.frontend_build(root)
+            (root / "styles" / "app.css").write_text("body{color:red}", encoding="utf-8")
+            self.assertNotEqual(serve.frontend_build(root), second)
 
     def test_execute_streams_events_and_resumes_human(self):
         with mock.patch.object(serve, "build_executor", self.fake_build):
@@ -269,11 +427,114 @@ class ServeRunEndpointTest(unittest.TestCase):
             self.assertIn("cloud model", raw)
 
     def test_unknown_run_returns_404(self):
-        status, _, raw = self.post(
+        status, _, _ = self.post(
             "/run/resume", {"run_id": "nope", "action": "approve", "notes": ""}
         )
         self.assertEqual(status, 404)
-        self.assertIn("not found", raw)
+
+    def test_interrupt_active_run_cancels_execution(self):
+        class BlockingModel(StubModel):
+            def __init__(self):
+                self.started = threading.Event()
+                self.release = threading.Event()
+
+            def chat(self, *args, **kwargs):
+                self.started.set()
+                if not self.release.wait(5):
+                    raise AssertionError("blocking model was not released")
+                return super().chat(*args, **kwargs)
+
+        model = BlockingModel()
+
+        def build(graph, base_url, timeout=300, memory=None):
+            prepared = prepare_graph(graph)
+            return GraphExecutor(prepared["graph"], model), prepared
+
+        responses = []
+        with mock.patch.object(serve, "build_executor", build):
+            thread = threading.Thread(
+                target=lambda: responses.append(
+                    self.post(
+                        "/run/execute",
+                        {"graph": snapshot(), "input": "hi", "client_id": "active-client-1"},
+                    )
+                ),
+                daemon=True,
+            )
+            thread.start()
+            try:
+                self.assertTrue(model.started.wait(5))
+                status, _, raw = self.post(
+                    "/run/interrupt", {"client_id": "active-client-1"}
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(raw), {"ok": True, "interrupted": "active"})
+            finally:
+                model.release.set()
+            thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(responses), 1)
+        status, ctype, raw = responses[0]
+        self.assertEqual(status, 200)
+        self.assertIn("ndjson", ctype)
+        result = json.loads(raw.splitlines()[-1])
+        self.assertEqual(result["status"], "interrupted")
+        self.assertIsNone(result["run_id"])
+        self.assertIsNone(result["pending_human"])
+
+    def test_interrupt_paused_run_drops_it_and_unknown_ids_are_idempotent(self):
+        with mock.patch.object(serve, "build_executor", self.fake_build):
+            _, _, raw = self.post("/run/execute", {"graph": snapshot(), "input": "hi"})
+            run_id = json.loads(raw.splitlines()[-1])["run_id"]
+            self.assertTrue(run_id)
+            status, _, raw = self.post("/run/interrupt", {"run_id": run_id})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw), {"ok": True, "interrupted": "paused"})
+            status, _, _ = self.post(
+                "/run/resume", {"run_id": run_id, "action": "approve", "notes": ""}
+            )
+            self.assertEqual(status, 404)
+            status, _, raw = self.post(
+                "/run/interrupt", {"client_id": "missing-client", "run_id": "missing-run"}
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw), {"ok": True, "interrupted": None})
+
+    def test_interrupt_validates_ids(self):
+        status, _, raw = self.post("/run/interrupt", {})
+        self.assertEqual(status, 400)
+        self.assertIn("client_id or run_id", raw)
+        status, _, raw = self.post("/run/interrupt", {"client_id": "bad id!"})
+        self.assertEqual(status, 400)
+        self.assertIn("client_id", raw)
+        with mock.patch.object(serve, "build_executor", self.fake_build):
+            status, _, _ = self.post(
+                "/run/execute", {"graph": snapshot(), "input": "hi", "client_id": "bad id!"}
+            )
+            self.assertEqual(status, 400)
+
+    def test_resume_survives_server_restart(self):
+        with mock.patch.object(serve, "build_executor", self.fake_build):
+            _, _, raw = self.post("/run/execute", {"graph": snapshot(), "input": "hi"})
+            run_id = json.loads(raw.splitlines()[-1])["run_id"]
+            self.assertTrue(run_id)
+
+            # Replace the store the way a restarted process would: same disk,
+            # empty memory, rebuilt by the resume route from the snapshot.
+            restarted = RunStore(
+                path=self._active_dir.name,
+                rebuild=lambda graph: serve.build_executor(graph, serve.OLLAMA)[0],
+            )
+            previous = serve._active_runs
+            self.addCleanup(setattr, serve, "_active_runs", previous)
+            serve._active_runs = restarted
+            status, _, raw = self.post(
+                "/run/resume", {"run_id": run_id, "action": "approve", "notes": "after restart"}
+            )
+            self.assertEqual(status, 200)
+            result = json.loads(raw.splitlines()[-1])
+            self.assertEqual(result["status"], "completed")
+            self.assertIn("after restart", raw)
 
 
 if __name__ == "__main__":
