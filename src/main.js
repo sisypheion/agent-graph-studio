@@ -301,6 +301,7 @@ async function init() {
     saveState();
   }
   if (catalog.error) log(`Model catalog: ${catalog.error}`, 'warn');
+  else if (catalog.hosted && !localModels().length) log('Model catalog: hosted preview uses browser mock models; run serve.py locally to load installed models.', 'info');
   else if (!localModels().length) log('Model catalog: no installed local model declares chat; node model lists are empty.', 'warn');
   else log(`Model catalog: ${localModels().length} installed local model${localModels().length === 1 ? '' : 's'}${catalog.cached ? ' (cached from the last served session)' : ''}.`, 'ok');
   switchConsoleTab('log');

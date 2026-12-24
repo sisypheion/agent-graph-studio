@@ -64,9 +64,12 @@
   }
 
   async function refreshLocalModels() {
-    if (AGS.core.http.isFileProtocol()) {
+    if (!AGS.core.http.isLocalServe()) {
       LOCAL_MODELS = readCachedModels();
       LOCAL_MODELS_READY = LOCAL_MODELS.length > 0;
+      if (AGS.core.http.isServedOrigin()) {
+        return { models: LOCAL_MODELS, cached: LOCAL_MODELS_READY, hosted: true, error: null };
+      }
       return { models: LOCAL_MODELS, cached: LOCAL_MODELS_READY, error: LOCAL_MODELS_READY ? null : 'the model catalog needs one serve.py session' };
     }
     try {
