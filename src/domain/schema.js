@@ -9,6 +9,15 @@
     { key: 'confidence', type: 'any', reducer: null },
     { key: 'user_id', type: 'str', reducer: null },
     { key: 'tool_result', type: 'any', reducer: null },
+    { key: 'user_memory', type: 'dict', reducer: null },
+    { key: 'memory_used', type: 'list', reducer: null },
+    { key: 'info_status', type: 'str', reducer: null },
+    { key: 'missing_info', type: 'list', reducer: null },
+    { key: 'questions', type: 'list', reducer: null },
+    { key: 'answers', type: 'dict', reducer: null },
+    { key: 'asked_fields', type: 'list', reducer: 'add' },
+    { key: 'clarify_round', type: 'int', reducer: null },
+    { key: 'resume_target', type: 'str', reducer: null },
   ];
   const SCHEMA_TYPES = ['str', 'int', 'float', 'bool', 'list', 'dict', 'any', 'messages'];
   const SCHEMA_REDUCERS = ['none', 'add', 'add_messages'];

@@ -5,7 +5,7 @@
   AGS.features.copilot = AGS.features.copilot || {};
 
   const { state } = AGS.core.store;
-  const { NODE_TYPES } = AGS.domain.vocabulary;
+  const { NODE_TYPES, humanPrompt } = AGS.domain.vocabulary;
   const tools = AGS.features.copilot.tools;
   const { COPILOT_TOOLS, resolveNodeRef } = tools;
   const { copilotToolSpecs, COPILOT_SYSTEM_PROMPT, graphContextForModel } = AGS.features.copilot.prompt;
@@ -112,6 +112,12 @@
         usedTitles.add(title.toLowerCase());
         lastNewTitles = [title.toLowerCase()];
         if (requested && requested.toLowerCase() !== title.toLowerCase()) lastNewTitles.push(requested.toLowerCase());
+        if (type === 'human') {
+          const given = typeof args.prompt === 'string' ? args.prompt.trim().slice(0, 240) : '';
+          args.prompt = given || humanPrompt(args.after);
+        } else {
+          delete args.prompt;
+        }
       }
       return { tool: call.tool, args };
     });

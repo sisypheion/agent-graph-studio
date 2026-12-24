@@ -69,7 +69,7 @@ test('rules planner matches the pre-move goldens', () => {
   const cases = [
     ['Add a human review after Draft reply', {
       calls: [
-        { tool: 'add_node', args: { type: 'human', title: 'Review', after: 'Draft reply' } },
+        { tool: 'add_node', args: { type: 'human', title: 'Review', after: 'Draft reply', prompt: 'Review the output from Draft reply before continuing.' } },
         { tool: 'connect', args: { from: 'Draft reply', to: '@new' } },
       ],
       note: '',
@@ -151,7 +151,7 @@ test('model planner accepts native tool calls and de-duplicates existing titles'
   const plan = await planner.requestModelPlan('Add a human review after Draft reply', 'fake-model', [], fetchImpl);
   assert.deepEqual(plan, {
     calls: [
-      { tool: 'add_node', args: { type: 'human', title: 'Human review', after: 'Draft reply' } },
+      { tool: 'add_node', args: { type: 'human', title: 'Human review', after: 'Draft reply', prompt: 'Review the output from Draft reply before continuing.' } },
       { tool: 'connect', args: { from: 'Draft reply', to: '@new' } },
     ],
     note: '',
@@ -175,12 +175,20 @@ test('model planner maps a requested new title used in connect onto @new', async
   const plan = await planner.requestModelPlan('Add a review after Draft reply and connect it', 'fake-model', [], fetchImpl);
   assert.deepEqual(plan, {
     calls: [
-      { tool: 'add_node', args: { type: 'human', title: 'Human review', after: 'Draft reply' } },
+      { tool: 'add_node', args: { type: 'human', title: 'Human review', after: 'Draft reply', prompt: 'Review the output from Draft reply before continuing.' } },
       { tool: 'connect', args: { from: 'Draft reply', to: '@new' } },
     ],
     note: '',
   });
   assert.equal(requests.length, 1);
+});
+
+test('model planner keeps a human review prompt supplied by the model', async () => {
+  const { fetchImpl } = scriptedFetch([
+    reply({ tool_calls: [tc('add_node', { type: 'human', title: 'Review', prompt: 'Review the drafted reply for accuracy before sending.' })] }),
+  ]);
+  const plan = await planner.requestModelPlan('Add a human review', 'fake-model', [], fetchImpl);
+  assert.equal(plan.calls[0].args.prompt, 'Review the drafted reply for accuracy before sending.');
 });
 
 test('model planner falls back to the type default title on a duplicate', async () => {
@@ -216,7 +224,7 @@ test('model planner repairs one unusable pass with the exact repair prompt', asy
   const plan = await planner.requestModelPlan('Add a human review after Draft reply', 'fake-model', [], fetchImpl);
   assert.deepEqual(plan, {
     calls: [
-      { tool: 'add_node', args: { type: 'human', title: 'Human review', after: 'Draft reply' } },
+      { tool: 'add_node', args: { type: 'human', title: 'Human review', after: 'Draft reply', prompt: 'Review the output from Draft reply before continuing.' } },
       { tool: 'connect', args: { from: 'Draft reply', to: '@new' } },
     ],
     note: 'repaired on a second pass',
@@ -229,7 +237,7 @@ test('model planner repairs one unusable pass with the exact repair prompt', asy
   assert.equal(repair[1].role, 'user');
   assert.equal(
     repair[2].content,
-    'Your previous response could not be used (model proposed unknown tool(s): do_magic). Re-plan the same request now: call the provided tools, never answer in prose, and include EVERY required argument (add_node needs "type", one of start|llm|decider|tool|router|human|memory|end|file).'
+    'Your previous response could not be used (model proposed unknown tool(s): do_magic). Re-plan the same request now: call the provided tools, never answer in prose, and include EVERY required argument (add_node needs "type", one of start|llm|decider|tool|router|human|recall|gap|ask|memory|end|file).'
   );
 });
 
@@ -250,7 +258,7 @@ test('model planner repairs an empty first reply and returns a second-pass prose
   assert.deepEqual(plan, { calls: [], note: 'Which agent did you mean?' });
   assert.equal(requests.length, 2);
   assert.equal(requests[1].body.messages[2].content,
-    'Your previous response could not be used (your reply contained no tool calls and no text). Re-plan the same request now: call the provided tools, never answer in prose, and include EVERY required argument (add_node needs "type", one of start|llm|decider|tool|router|human|memory|end|file).');
+    'Your previous response could not be used (your reply contained no tool calls and no text). Re-plan the same request now: call the provided tools, never answer in prose, and include EVERY required argument (add_node needs "type", one of start|llm|decider|tool|router|human|recall|gap|ask|memory|end|file).');
 });
 
 test('model planner reports persistent unusability after the repair pass', async () => {

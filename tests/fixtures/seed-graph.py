@@ -3,7 +3,7 @@
 Shape only. Node bodies raise NotImplementedError on purpose: wire your models,
 tools and prompts into each function, then keep the builder block as generated.
 """
-
+import operator
 from typing import Annotated, Any, TypedDict
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
@@ -17,6 +17,15 @@ class AgentState(TypedDict, total=False):
     confidence: Any
     user_id: str
     tool_result: Any
+    user_memory: dict[str, Any]
+    memory_used: list[Any]
+    info_status: str
+    missing_info: list[Any]
+    questions: list[Any]
+    answers: dict[str, Any]
+    asked_fields: Annotated[list[Any], operator.add]
+    clarify_round: int
+    resume_target: str
 
 
 # -------------------- nodes --------------------

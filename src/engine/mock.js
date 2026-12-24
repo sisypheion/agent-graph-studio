@@ -92,6 +92,20 @@
         const review = (state.reviewDecisions || {})[node.id];
         return { decision: review ? review.action : 'approve', feedback: review && review.note ? review.note : null };
       }
+      case 'recall':
+        return { recalled: 0, memory_used: [] };
+      case 'gap': {
+        const fields = Array.isArray(node.config.fields) ? node.config.fields : [];
+        const questions = fields.slice(0, Math.max(1, node.config.maxQuestions || 3)).map((f) => (typeof f === 'string'
+          ? { id: f, field: f, text: f, why: '', durable: false, kind: 'note', key: f }
+          : { id: f.field, field: f.field, text: f.text || f.field, why: f.why || '', durable: !!f.durable, kind: f.kind || 'note', key: f.key || f.field }));
+        return { info_status: questions.length ? 'needs_more' : 'sufficient', missing_info: questions.map((q) => q.field), questions, clarify_round: 0 };
+      }
+      case 'ask': {
+        const questions = ctx.questions || node.config.questions || [];
+        const decisions = (state.askDecisions || {})[node.id] || { answers: {} };
+        return { action: 'answer', answered: Object.keys(decisions.answers || {}), answered_count: Object.keys(decisions.answers || {}).length, clarify_round: 1, questions: questions.length };
+      }
       case 'memory':
         return { checkpoint: `thread=${node.config.threadId}`, step: 3 };
       case 'end':

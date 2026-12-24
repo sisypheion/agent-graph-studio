@@ -16,9 +16,12 @@ Only three Ollama routes are exposed, and only on loopback:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -30,6 +33,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from server.executor import GraphRun, GraphValidationError
+from server.memory_vault import ItemNotFound, MemoryVault, VaultError
 from server.studio_run import RunStore, build_executor
 
 ROOT = Path(__file__).resolve().parent
@@ -37,12 +41,177 @@ OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 MAX_BODY = 4 * 1024 * 1024
 MAX_TRACE_BODY = 256 * 1024  # run-trace records stay small; rejects runaway bodies
 MODEL_TTL = 120.0
+MEMORY_VAULT = MemoryVault()
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+FRONTEND_PARTS = ("index.html", "src", "styles")
+SERVER_PARTS = ("serve.py", "server")
+RELOAD_POLL_SECONDS = 1.0
 
 _models_cache = {"at": 0.0, "payload": None}
 _models_lock = threading.Lock()
 _runs_lock = threading.Lock()  # serializes appends and retention on runs/*.jsonl
 _component_graphs_lock = threading.Lock()  # serializes save-back writes to finance graphs
-_active_runs = RunStore()  # paused real executions awaiting /run/resume
+_active_runs = RunStore(  # paused real executions awaiting /run/resume
+    path=ROOT / "runs" / "active",
+    rebuild=lambda graph: build_executor(graph, OLLAMA, memory=MEMORY_VAULT)[0],
+)
+_RUN_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_live_runs: dict[str, threading.Event] = {}
+_live_runs_lock = threading.Lock()
+_run_control_lock = threading.Lock()  # serializes resume/interrupt against the paused store
+
+
+def _valid_client_id(value):
+    return isinstance(value, str) and bool(_RUN_CLIENT_ID_RE.fullmatch(value))
+
+
+def _loopback_host(value):
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        host = urlparse("//" + value.strip()).hostname
+    except ValueError:
+        return False
+    return (host or "").lower() in _LOOPBACK_HOSTS
+
+
+def _loopback_origin(value):
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
+
+
+def _register_live_run(client_id):
+    if not client_id:
+        return None
+    event = threading.Event()
+    with _live_runs_lock:
+        prior = _live_runs.get(client_id)
+        if prior is not None:
+            prior.set()
+        _live_runs[client_id] = event
+    return event
+
+
+def _unregister_live_run(client_id, event):
+    if not client_id or event is None:
+        return
+    with _live_runs_lock:
+        if _live_runs.get(client_id) is event:
+            _live_runs.pop(client_id, None)
+
+
+def _interrupt_live_run(client_id):
+    if not client_id:
+        return False
+    with _live_runs_lock:
+        event = _live_runs.get(client_id)
+        if event is None:
+            return False
+        event.set()
+    return True
+
+
+def _store_paused_run(run, cancel_event, run_id=None):
+    paused = run.status in ("waiting_human", "waiting_ask", "waiting_breakpoint")
+    if paused and cancel_event is not None and cancel_event.is_set():
+        run.status = "interrupted"
+        run.pending_human = None
+        run.pending_ask = None
+        run.pending_breakpoint = None
+        run._after_human = None
+        run._after_ask = None
+        paused = False
+    return _active_runs.put(run, run_id) if paused else None
+
+# Set only across our own execv reload: the new process adopts this listening
+# socket instead of binding a new one, so connections queued during the reload
+# stay open and are served once the fresh process starts accepting.
+LISTEN_FD_ENV = "AGS_LISTEN_FD"
+AUTO_RELOAD = False
+
+
+class StudioHTTPServer(ThreadingHTTPServer):
+    """HTTPServer that can adopt an inherited listen socket and count connections."""
+
+    daemon_threads = True
+    # Room for browser bursts that arrive while accepts are paused for a reload.
+    request_queue_size = 128
+
+    def __init__(self, server_address, RequestHandlerClass, listen_socket=None):
+        self._connections_idle = threading.Condition()
+        self._connections_active = 0
+        if listen_socket is None:
+            super().__init__(server_address, RequestHandlerClass)
+            return
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate=False)
+        spare = self.socket
+        self.socket = listen_socket
+        spare.close()
+        self.server_address = listen_socket.getsockname()
+        host, port = self.server_address[:2]
+        self.server_name = socket.getfqdn(host)
+        self.server_port = port
+
+    def process_request(self, request, client_address):
+        with self._connections_idle:
+            self._connections_active += 1
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            with self._connections_idle:
+                self._connections_active -= 1
+                if self._connections_active == 0:
+                    self._connections_idle.notify_all()
+            raise
+
+    def shutdown_request(self, request):
+        try:
+            super().shutdown_request(request)
+        finally:
+            with self._connections_idle:
+                self._connections_active -= 1
+                if self._connections_active == 0:
+                    self._connections_idle.notify_all()
+
+    def wait_for_connections_idle(self, stop_event=None):
+        with self._connections_idle:
+            while self._connections_active and not (stop_event and stop_event.is_set()):
+                self._connections_idle.wait(timeout=0.5)
+            return self._connections_active
+
+
+def frontend_build(root=ROOT):
+    """Fingerprint the served front-end files (index.html, src/, styles/).
+
+    The served page stamps this into a meta tag and polls /api/build. When the
+    fingerprint changes under an open tab, the page knows it is running old JS
+    (a tab left open across an update kept sending Chat through the pre-real
+    execution code) and asks for a reload instead of running stale handlers.
+    """
+    digest = hashlib.sha256()
+    base = Path(root)
+    for rel in FRONTEND_PARTS:
+        target = base / rel
+        if target.is_file():
+            files = [target]
+        elif target.is_dir():
+            files = sorted(
+                p for p in target.rglob("*")
+                if p.is_file()
+                and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(base).parts)
+            )
+        else:
+            files = []
+        for file in files:
+            digest.update(file.relative_to(base).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(file.read_bytes())
+            digest.update(b"\0")
+    return digest.hexdigest()[:16]
 
 
 def prune_runs(runs_dir, keep=200):
@@ -50,6 +219,110 @@ def prune_runs(runs_dir, keep=200):
     files = sorted(Path(runs_dir).glob("*.jsonl"))
     while len(files) > keep:
         files.pop(0).unlink()
+
+
+def server_source_build(root=ROOT):
+    """Fingerprint backend Python sources watched by the auto-reload thread."""
+    digest = hashlib.sha256()
+    base = Path(root)
+    for rel in SERVER_PARTS:
+        target = base / rel
+        if target.is_file():
+            files = [target]
+        elif target.is_dir():
+            files = sorted(
+                p for p in target.rglob("*.py")
+                if p.is_file()
+                and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(base).parts)
+            )
+        else:
+            files = []
+        for file in files:
+            digest.update(file.relative_to(base).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(file.read_bytes())
+            digest.update(b"\0")
+    return digest.hexdigest()[:16]
+
+
+SERVER_BUILD = server_source_build()
+SERVER_STARTED = time.time()
+
+
+def validate_server_sources(root=ROOT):
+    """Check that the edited backend imports before re-execing into it.
+
+    A syntax or import error seen mid-save must leave the running server alive
+    on the last good code; the file's next change tries again.
+    """
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", "import serve, server.executor, server.studio_run"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Auto-reload skipped: could not validate backend: {exc}", file=sys.stderr, flush=True)
+        return False
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        reason = detail[-1] if detail else f"exit status {proc.returncode}"
+        print(f"Auto-reload skipped: backend does not import: {reason}", file=sys.stderr, flush=True)
+        return False
+    return True
+
+
+def watch_server_sources(server, stop_event, reload_event, decision_event, poll=RELOAD_POLL_SECONDS):
+    """Watch backend Python files and reload by exec'ing a fresh server.
+
+    The listening socket stays open across the reload while accepts pause:
+    connections arriving during drain/validation queue in the kernel backlog
+    and are served by the next process instead of being refused.
+    """
+    # Start from the build this process loaded, not a fresh disk scan: a change
+    # saved during startup must still trigger a reload.
+    last = SERVER_BUILD
+    while not stop_event.wait(poll):
+        try:
+            stamp = server_source_build()
+        except OSError:
+            continue
+        if stamp == last:
+            continue
+        last = stamp
+        # Validate while the current server is still accepting, so a syntax
+        # error costs nothing and clients never notice.
+        try:
+            valid = validate_server_sources()
+        except Exception as exc:  # noqa: BLE001 - reported as a skipped reload
+            print(f"Auto-reload skipped: validation failed: {exc}", file=sys.stderr, flush=True)
+            valid = False
+        if not valid:
+            continue
+        # Stop accepting new connections without closing the listening socket:
+        # arrivals now queue in the backlog for the next process to pick up.
+        server.shutdown()
+        print(f"Backend source changed ({stamp[:8]}); draining active requests.", flush=True)
+        server.wait_for_connections_idle(stop_event)
+        if stop_event.is_set():
+            decision_event.set()
+            return
+        # Re-validate after the drain in case a save landed while waiting. If
+        # it broke the tree, resume the old server instead of exec'ing into it.
+        try:
+            valid = validate_server_sources()
+        except Exception as exc:  # noqa: BLE001 - reported as a skipped reload
+            print(f"Auto-reload skipped: validation failed: {exc}", file=sys.stderr, flush=True)
+            valid = False
+        if not valid:
+            decision_event.set()
+            continue
+        print(f"Backend source changed ({stamp[:8]}); reloading server.", flush=True)
+        reload_event.set()
+        decision_event.set()
+        return
 
 # Read-only research run evidence under /agents/runs: one directory per graph,
 # each holding cadence stamps (\d{8}T\d{6}Z.json), per-call traces
@@ -430,6 +703,16 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def memory_loopback_ok(self):
+        if not _loopback_host(self.headers.get("Host")):
+            self.send_json({"error": "memory API is loopback-only"}, 403)
+            return False
+        origin = self.headers.get("Origin")
+        if origin and not _loopback_origin(origin):
+            self.send_json({"error": "memory API is loopback-only"}, 403)
+            return False
+        return True
+
     def read_json_body(self, max_bytes=MAX_BODY):
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > max_bytes:
@@ -464,14 +747,72 @@ class Handler(SimpleHTTPRequestHandler):
 
         return write_line
 
+    def serve_index(self):
+        try:
+            html = (ROOT / "index.html").read_text(encoding="utf-8")
+        except OSError:
+            self.send_error(404)
+            return
+        tag = f'<meta name="ags-build" content="{frontend_build()}">'
+        if "</head>" in html:
+            html = html.replace("</head>", f"  {tag}\n</head>", 1)
+        else:
+            html = html.replace("<body", f"{tag}\n<body", 1)
+        body = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         path = unquote(urlparse(self.path).path)
+        if path in ("/", "/index.html"):
+            self.serve_index()
+            return
+        if path == "/api/build":
+            self.send_json(
+                {
+                    "build": frontend_build(),
+                    "server_build": SERVER_BUILD,
+                    "started": SERVER_STARTED,
+                    "auto_reload": AUTO_RELOAD,
+                }
+            )
+            return
         if path == "/api/models":
             payload = discover_models()
             # Bridge-down is a server error, not an empty catalog: a 200 with
             # models: [] reads as "this machine has no chat models" and lets a
             # client wipe its catalog cache.
             self.send_json(payload, 502 if payload.get("error") else 200)
+            return
+        if path == "/api/memory":
+            if not self.memory_loopback_ok():
+                return
+            try:
+                listing = MEMORY_VAULT.list_items()
+            except VaultError as exc:
+                self.send_json({"error": str(exc)}, 500)
+                return
+            self.send_json({"path": str(MEMORY_VAULT.path), **listing})
+            return
+        if path == "/api/memory/export":
+            if not self.memory_loopback_ok():
+                return
+            try:
+                body = json.dumps(MEMORY_VAULT.export(), indent=2).encode("utf-8")
+            except VaultError as exc:
+                self.send_json({"error": str(exc)}, 400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="memory.vault.json"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
             return
         if path.startswith("/ollama/"):
             self.send_json({"error": "only /ollama/api/chat is exposed"}, 404)
@@ -642,6 +983,69 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = unquote(urlparse(self.path).path)
+        if path == "/api/memory/items":
+            if not self.memory_loopback_ok():
+                return
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            if not isinstance(payload, dict):
+                self.send_json({"error": "body must be a JSON object"}, 400)
+                return
+            try:
+                result = MEMORY_VAULT.add(payload)
+            except VaultError as exc:
+                self.send_json({"error": str(exc)}, 400)
+                return
+            self.send_json({"ok": True, **result})
+            return
+        if path == "/api/memory/import":
+            if not self.memory_loopback_ok():
+                return
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            if not isinstance(payload, dict):
+                self.send_json({"error": "body must be a JSON object"}, 400)
+                return
+            vault_payload = payload.get("vault") if "vault" in payload else payload
+            mode = payload.get("mode", "merge")
+            confirm = bool(payload.get("confirm", False))
+            try:
+                summary = MEMORY_VAULT.import_vault(vault_payload, mode=mode, confirm=confirm)
+            except VaultError as exc:
+                self.send_json({"error": str(exc)}, 400)
+                return
+            self.send_json({"ok": True, **summary})
+            return
+        if path == "/api/memory/reveal":
+            if not self.memory_loopback_ok():
+                return
+            target = Path(MEMORY_VAULT.path)
+            revealed = "file"
+            if not target.exists():
+                revealed = "folder"
+                target = target.parent
+                try:
+                    target.mkdir(parents=True, exist_ok=True)
+                except OSError as exc:
+                    self.send_json({"error": f"could not open memory folder: {exc}"}, 500)
+                    return
+            if sys.platform != "darwin":
+                self.send_json({"error": "Reveal in Finder is only available on macOS"}, 500)
+                return
+            try:
+                subprocess.Popen(
+                    ["open", "-R", str(target)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                self.send_json({"error": f"could not reveal memory file: {exc}"}, 500)
+                return
+            self.send_json({"ok": True, "revealed": revealed})
+            return
         if path == "/run/execute":
             payload = self.read_json_body()
             if payload is None:
@@ -655,55 +1059,69 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(input_value, (str, dict)):
                 self.send_json({"error": "input must be a string or object"}, 400)
                 return
+            client_id = payload.get("client_id")
+            if client_id is not None and not _valid_client_id(client_id):
+                self.send_json({"error": "client_id must be 1-128 letters, digits, '_' or '-'"}, 400)
+                return
+            cancel_event = _register_live_run(client_id) if client_id else None
             try:
-                executor, prepared = build_executor(payload["graph"], OLLAMA)
-            except GraphValidationError as exc:
-                self.send_json(
-                    {"error": f"Graph validation failed: {exc}", "issues": exc.issues},
-                    400,
+                try:
+                    executor, prepared = build_executor(
+                        payload["graph"], OLLAMA, memory=MEMORY_VAULT
+                    )
+                except GraphValidationError as exc:
+                    self.send_json(
+                        {"error": f"Graph validation failed: {exc}", "issues": exc.issues},
+                        400,
+                    )
+                    return
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, 400)
+                    return
+                self.start_ndjson()
+                write_line = self.ndjson_writer()
+                write_line({"type": "warnings", "warnings": prepared["warnings"]})
+                run = GraphRun(
+                    executor,
+                    input_value,
+                    breakpoints=prepared["breakpoints"],
+                    on_event=lambda event: write_line({"type": "event", **event}),
+                    cancel_event=cancel_event,
                 )
-                return
-            except ValueError as exc:
-                self.send_json({"error": str(exc)}, 400)
-                return
-            self.start_ndjson()
-            write_line = self.ndjson_writer()
-            write_line({"type": "warnings", "warnings": prepared["warnings"]})
-            run = GraphRun(
-                executor,
-                input_value,
-                breakpoints=prepared["breakpoints"],
-                on_event=lambda event: write_line({"type": "event", **event}),
-            )
-            try:
-                run.run()
-            except Exception as exc:  # noqa: BLE001 - reported over the open stream
+                try:
+                    run.run()
+                except Exception as exc:  # noqa: BLE001 - reported over the open stream
+                    run.on_event = None
+                    write_line(
+                        {
+                            "type": "result",
+                            "status": "error",
+                            "error": str(exc),
+                            "pending_human": None,
+                            "pending_ask": None,
+                            "pending_breakpoint": None,
+                            "memory_used": [],
+                            "run_id": None,
+                        }
+                    )
+                    return
                 run.on_event = None
+                run_id = _store_paused_run(run, cancel_event)
                 write_line(
                     {
                         "type": "result",
-                        "status": "error",
-                        "error": str(exc),
-                        "pending_human": None,
-                        "pending_breakpoint": None,
-                        "run_id": None,
+                        "status": run.status,
+                        "error": run.error,
+                        "pending_human": run.pending_human,
+                        "pending_ask": run.pending_ask,
+                        "pending_breakpoint": run.pending_breakpoint,
+                        "memory_used": run.state.get("memory_used", []),
+                        "run_id": run_id,
                     }
                 )
                 return
-            run.on_event = None
-            paused = run.status in ("waiting_human", "waiting_breakpoint")
-            run_id = _active_runs.put(run) if paused else None
-            write_line(
-                {
-                    "type": "result",
-                    "status": run.status,
-                    "error": run.error,
-                    "pending_human": run.pending_human,
-                    "pending_breakpoint": run.pending_breakpoint,
-                    "run_id": run_id,
-                }
-            )
-            return
+            finally:
+                _unregister_live_run(client_id, cancel_event)
         if path == "/run/resume":
             payload = self.read_json_body()
             if payload is None:
@@ -714,6 +1132,8 @@ class Handler(SimpleHTTPRequestHandler):
             run_id = payload.get("run_id")
             action = payload.get("action", "continue")
             notes = payload.get("notes", "")
+            answers = payload.get("answers")
+            client_id = payload.get("client_id")
             if not isinstance(run_id, str) or not run_id:
                 self.send_json({"error": "run_id is required"}, 400)
                 return
@@ -725,57 +1145,113 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(notes, str):
                 self.send_json({"error": "notes must be a string"}, 400)
                 return
-            run = _active_runs.get(run_id)
-            if run is None:
-                self.send_json({"error": "run not found or expired"}, 404)
+            if client_id is not None and not _valid_client_id(client_id):
+                self.send_json({"error": "client_id must be 1-128 letters, digits, '_' or '-'"}, 400)
                 return
-            if run.status == "waiting_human" and run.pending_human is not None:
-                node = run.executor.nodes[run.pending_human]
-                allowed = node["config"].get("actions", ["approve", "edit", "reject"])
-                if action not in allowed:
-                    self.send_json({"error": f"unsupported human action {action!r}"}, 400)
+            with _run_control_lock:
+                run = _active_runs.get(run_id)
+                if run is None:
+                    self.send_json({"error": "run not found or expired"}, 404)
                     return
-            elif run.status == "waiting_breakpoint":
-                if action not in ("continue", "approve"):
-                    self.send_json({"error": f"unsupported breakpoint action {action!r}"}, 400)
+                if run.status == "waiting_ask" and run.pending_ask is not None:
+                    if action not in ("answer", "submit", "continue"):
+                        self.send_json({"error": f"unsupported ask action {action!r}"}, 400)
+                        return
+                    if not isinstance(answers, dict):
+                        self.send_json({"error": "answers must be an object"}, 400)
+                        return
+                elif run.status == "waiting_human" and run.pending_human is not None:
+                    node = run.executor.nodes[run.pending_human]
+                    allowed = node["config"].get("actions", ["approve", "edit", "reject"])
+                    if action not in allowed:
+                        self.send_json({"error": f"unsupported human action {action!r}"}, 400)
+                        return
+                elif run.status == "waiting_breakpoint":
+                    if action not in ("continue", "approve"):
+                        self.send_json({"error": f"unsupported breakpoint action {action!r}"}, 400)
+                        return
+                else:
+                    self.send_json({"error": f"run is not paused (status {run.status!r})"}, 409)
                     return
-            else:
-                self.send_json({"error": f"run is not paused (status {run.status!r})"}, 409)
-                return
-            # Drop before resuming so a second concurrent resume cannot advance
-            # the same run; re-store under the same id if it pauses again.
-            _active_runs.drop(run_id)
-            self.start_ndjson()
-            write_line = self.ndjson_writer()
-            run.on_event = lambda event: write_line({"type": "event", **event})
+                # Drop before resuming so a second concurrent resume cannot advance
+                # the same run; re-store under the same id if it pauses again.
+                cancel_event = _register_live_run(client_id) if client_id else None
+                if cancel_event is not None:
+                    run.set_cancel_event(cancel_event)
+                _active_runs.drop(run_id)
             try:
-                run.resume(action, notes)
-            except Exception as exc:  # noqa: BLE001 - reported over the open stream
+                self.start_ndjson()
+                write_line = self.ndjson_writer()
+                run.on_event = lambda event: write_line({"type": "event", **event})
+                try:
+                    if run.status == "waiting_ask" or action in ("answer", "submit"):
+                        run.resume(action, notes, answers=answers)
+                    else:
+                        run.resume(action, notes)
+                except Exception as exc:  # noqa: BLE001 - reported over the open stream
+                    run.on_event = None
+                    write_line(
+                        {
+                            "type": "result",
+                            "status": "error",
+                            "error": str(exc),
+                            "pending_human": None,
+                            "pending_ask": None,
+                            "pending_breakpoint": None,
+                            "memory_used": [],
+                            "run_id": None,
+                        }
+                    )
+                    return
                 run.on_event = None
+                stored_id = _store_paused_run(run, cancel_event, run_id)
                 write_line(
                     {
                         "type": "result",
-                        "status": "error",
-                        "error": str(exc),
-                        "pending_human": None,
-                        "pending_breakpoint": None,
-                        "run_id": None,
+                        "status": run.status,
+                        "error": run.error,
+                        "pending_human": run.pending_human,
+                        "pending_ask": run.pending_ask,
+                        "pending_breakpoint": run.pending_breakpoint,
+                        "memory_used": run.state.get("memory_used", []),
+                        "run_id": stored_id,
                     }
                 )
                 return
-            run.on_event = None
-            paused = run.status in ("waiting_human", "waiting_breakpoint")
-            stored_id = _active_runs.put(run, run_id) if paused else None
-            write_line(
-                {
-                    "type": "result",
-                    "status": run.status,
-                    "error": run.error,
-                    "pending_human": run.pending_human,
-                    "pending_breakpoint": run.pending_breakpoint,
-                    "run_id": stored_id,
-                }
-            )
+            finally:
+                _unregister_live_run(client_id, cancel_event)
+        if path == "/run/interrupt":
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            if not isinstance(payload, dict):
+                self.send_json({"error": "body must be a JSON object"}, 400)
+                return
+            client_id = payload.get("client_id")
+            run_id = payload.get("run_id")
+            if client_id is None and run_id is None:
+                self.send_json({"error": "client_id or run_id is required"}, 400)
+                return
+            if client_id is not None and not _valid_client_id(client_id):
+                self.send_json({"error": "client_id must be 1-128 letters, digits, '_' or '-'"}, 400)
+                return
+            if run_id is not None and (not isinstance(run_id, str) or not run_id):
+                self.send_json({"error": "run_id must be a non-empty string"}, 400)
+                return
+            interrupted = None
+            with _run_control_lock:
+                if client_id and _interrupt_live_run(client_id):
+                    interrupted = "active"
+                elif run_id:
+                    paused = _active_runs.get(run_id)
+                    if paused is not None and paused.status in (
+                        "waiting_human",
+                        "waiting_ask",
+                        "waiting_breakpoint",
+                    ):
+                        _active_runs.drop(run_id)
+                        interrupted = "paused"
+            self.send_json({"ok": True, "interrupted": interrupted})
             return
         if path.startswith("/components/subgraphs/"):
             # Save-back: overwrite one listed finance *.graph.json. The target
@@ -880,6 +1356,7 @@ class Handler(SimpleHTTPRequestHandler):
             ):
                 self.send_json({"error": "invalid run record: run_id must match ^[A-Za-z0-9_-]{1,80}$ and seq must be an int >= 0"}, 400)
                 return
+            rec = MEMORY_VAULT.redact(rec)
             with _runs_lock:
                 runs_dir = ROOT / "runs"
                 os.makedirs(runs_dir, exist_ok=True)
@@ -932,23 +1409,113 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as err:  # noqa: BLE001 - reported to the page
             self.send_json({"error": f"Ollama request failed: {err}"}, 502)
 
+    def do_PUT(self):
+        path = unquote(urlparse(self.path).path)
+        if path.startswith("/api/memory/items/"):
+            if not self.memory_loopback_ok():
+                return
+            item_id = path[len("/api/memory/items/") :]
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            if not isinstance(payload, dict):
+                self.send_json({"error": "body must be a JSON object"}, 400)
+                return
+            try:
+                item = MEMORY_VAULT.update(item_id, payload)
+            except ItemNotFound as exc:
+                self.send_json({"error": str(exc)}, 404)
+                return
+            except VaultError as exc:
+                self.send_json({"error": str(exc)}, 400)
+                return
+            self.send_json({"ok": True, "item": item})
+            return
+        self.send_json({"error": "not found"}, 404)
+
+    def do_DELETE(self):
+        path = unquote(urlparse(self.path).path)
+        if path.startswith("/api/memory/items/"):
+            if not self.memory_loopback_ok():
+                return
+            item_id = path[len("/api/memory/items/") :]
+            try:
+                MEMORY_VAULT.delete(item_id)
+            except ItemNotFound as exc:
+                self.send_json({"error": str(exc)}, 404)
+                return
+            except VaultError as exc:
+                self.send_json({"error": str(exc)}, 400)
+                return
+            self.send_json({"ok": True})
+            return
+        self.send_json({"error": "not found"}, 404)
+
 
 def main():
+    global AUTO_RELOAD
     parser = argparse.ArgumentParser(description="Serve the studio and local model bridge")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--no-reload", action="store_true", help="disable automatic reload on backend source changes")
     args = parser.parse_args()
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    adopted = None
+    raw_fd = os.environ.pop(LISTEN_FD_ENV, None)
+    if raw_fd is not None:
+        try:
+            adopted = socket.socket(fileno=int(raw_fd))
+            adopted.set_inheritable(False)
+        except (OSError, ValueError) as exc:
+            print(f"Could not adopt inherited listen socket: {exc}", file=sys.stderr, flush=True)
+            adopted = None
+    server = StudioHTTPServer((args.host, args.port), Handler, listen_socket=adopted)
+    stop_event = threading.Event()
+    reload_event = threading.Event()
+    decision_event = threading.Event()
+    AUTO_RELOAD = not args.no_reload
     url = f"http://{args.host}:{args.port}/"
     print(f"Agent Graph Studio: {url}")
     print(f"Ollama bridge:      {OLLAMA} (models discovered on /api/models)")
+    if AUTO_RELOAD:
+        threading.Thread(
+            target=watch_server_sources,
+            args=(server, stop_event, reload_event, decision_event),
+            name="auto-reload",
+            daemon=True,
+        ).start()
+        print(f"Auto-reload:        watching {', '.join(SERVER_PARTS)}")
     print("Ctrl-C to stop.")
+    exit_reload = False
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopped.")
+        while True:
+            try:
+                server.serve_forever()
+                if not AUTO_RELOAD:
+                    break
+                # The watcher stops serve_forever when a reload is pending and
+                # then sets decision_event: reload_event means exec into the
+                # new code, otherwise validation failed and we resume serving.
+                decision_event.wait()
+                decision_event.clear()
+                if reload_event.is_set():
+                    exit_reload = True
+                    break
+            except KeyboardInterrupt:
+                print("\nStopped.")
+                break
     finally:
-        server.server_close()
+        stop_event.set()
+        if not exit_reload:
+            server.server_close()
+    if exit_reload:
+        # Keep the listening socket open across execv: the new process adopts
+        # the same bound socket and drains connections queued while we reloaded.
+        fd = server.socket.fileno()
+        os.set_inheritable(fd, True)
+        os.environ[LISTEN_FD_ENV] = str(fd)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, [sys.executable, str(ROOT / "serve.py"), *sys.argv[1:]])
 
 
 if __name__ == "__main__":

@@ -120,17 +120,23 @@
       {
         id: 'health-triage',
         title: 'Health triage',
-        desc: 'Intakes a health question, a decision model sorts urgency, urgent cases go to a clinician, sources are researched, a plain-language answer is drafted and paused for review. Model nodes point at medgemma2:26b, the decider at nimble.',
-        meta: '12 nodes · decision model · router · LLM + tool · human interrupts · checkpointer',
+        desc: 'Recalls local memory, intakes a health question, a decision model sorts urgency, urgent cases skip clarification and go to a clinician, other cases check for missing facts and pause to ask before researching or drafting a plain-language answer for review.',
+        meta: '18 nodes · local memory · decision model · clarification gate · LLM + tool · human interrupts · checkpointer',
         graph: () => {
           const nodes = [
             mkNode('start', 40, 340, 'h_start', { title: 'Start', inputs: 'messages' }),
-            mkNode('llm', 280, 340, 'h_intake', {
-              title: 'Intake', model: 'medgemma2:26b', temperature: 0.1, maxTokens: 256,
+            mkNode('recall', 220, 340, 'h_recall', {
+              title: 'Recall local memory',
+              keys: ['health.allergies', 'health.medications'],
+              keywords: ['allergy', 'allergies', 'medication', 'medications'],
+              writes: ['user_memory', 'memory_used'],
+            }),
+            mkNode('llm', 400, 340, 'h_intake', {
+              title: 'Intake', model: 'medgemma2:26b', temperature: 0.1, maxTokens: 1024,
               system: 'Write a short structured intake of the person\'s question: symptoms, current medications, allergies, and what they want to know.',
               writes: ['intake'],
             }),
-            mkNode('decider', 540, 340, 'h_decide', {
+            mkNode('decider', 620, 340, 'h_decide', {
               title: 'Urgency', model: 'nimble:latest', minConfidence: 0.7,
               question: 'Sort this health question by how it should be handled.',
               labels: ['urgent', 'lookup', 'general'],
@@ -141,7 +147,7 @@
               },
               writes: ['urgency', 'confidence'],
             }),
-            mkNode('router', 820, 340, 'h_router', {
+            mkNode('router', 840, 340, 'h_router', {
               title: 'Urgency',
               routes: [
                 { id: 'hr_urgent', label: 'urgent', expr: "urgency == 'urgent'" },
@@ -149,51 +155,101 @@
                 { id: 'hr_general', label: 'general', expr: 'True' },
               ],
             }),
-            mkNode('human', 1100, 120, 'h_handoff', {
+            mkNode('human', 1080, 120, 'h_handoff', {
               title: 'Clinician hand-off',
               prompt: 'Red-flag triage: summarize the intake for a clinician and stop here.',
               actions: ['acknowledge'],
             }),
-            mkNode('llm', 1100, 340, 'h_research', {
+            mkNode('gap', 1080, 400, 'h_gap', {
+              title: 'Gap check',
+              fields: [
+                { field: 'red_flags', text: 'Are you having red-flag symptoms right now, such as trouble breathing, chest pain, heavy bleeding, weakness on one side, or thoughts of self-harm?', why: 'Red flags change the answer from general guidance to urgent care.', critical: true },
+                { field: 'duration', text: 'How long has this been going on?', why: 'Duration changes how soon this should be checked.' },
+                { field: 'severity', text: 'How severe is it, and is it getting worse?', why: 'Severity and direction guide the next step.' },
+                { field: 'current_medications', text: 'What medications do you currently take?', why: 'Medications can interact with advice or treatment.', durable: true, kind: 'medication', key: 'health.medications' },
+                { field: 'allergies', text: 'Do you have any known allergies?', why: 'Allergies affect safe options.', durable: true, kind: 'allergy', key: 'health.allergies' },
+              ],
+              criticalFields: ['red_flags'],
+              maxQuestions: 3,
+              maxRounds: 2,
+              writes: ['info_status', 'missing_info', 'questions'],
+            }),
+            mkNode('router', 1300, 400, 'h_gap_router', {
+              title: 'Information status',
+              routes: [
+                { id: 'hgr_need', label: 'needs_more', expr: "info_status == 'needs_more'" },
+                { id: 'hgr_enough', label: 'sufficient', expr: "info_status == 'sufficient'" },
+                { id: 'hgr_short', label: 'insufficient', expr: "info_status == 'insufficient'" },
+                { id: 'hgr_else', label: 'sufficient', expr: 'True' },
+              ],
+            }),
+            mkNode('ask', 1300, 620, 'h_ask', {
+              title: 'Ask for missing facts',
+              questions: [],
+              writes: ['answers', 'asked_fields', 'clarify_round'],
+            }),
+            mkNode('router', 1540, 400, 'h_route2', {
+              title: 'After clarification',
+              routes: [
+                { id: 'hr2_lookup', label: 'lookup', expr: "urgency == 'lookup'" },
+                { id: 'hr2_general', label: 'general', expr: 'True' },
+              ],
+            }),
+            mkNode('human', 1780, 680, 'h_insufficient', {
+              title: 'Insufficient information hand-off',
+              prompt: 'Information is still missing or a critical answer was unknown after clarification. Summarize what is missing and hand off for a clinician or the person to decide.',
+              actions: ['acknowledge'],
+            }),
+            mkNode('llm', 1780, 400, 'h_research', {
               title: 'Research assistant', model: 'medgemma2:26b', tools: ['web_search'],
               maxIterations: 6, writes: ['messages', 'research'],
             }),
-            mkNode('tool', 1260, 600, 'h_web', { title: 'Web search', tool: 'web_search', timeout: 30, writes: ['tool_result'] }),
-            mkNode('llm', 1360, 340, 'h_draft', {
+            mkNode('tool', 1960, 760, 'h_web', { title: 'Web search', tool: 'web_search', timeout: 30, writes: ['tool_result'] }),
+            mkNode('llm', 2020, 400, 'h_draft', {
               title: 'Plain-language draft', model: 'medgemma2:26b', temperature: 0.3, maxTokens: 900,
-              system: 'Using the intake and the collected research, answer the question in plain language. Separate source-backed statements from general knowledge, name your sources, and end with a line that this is not a diagnosis.',
+              system: 'Using the intake, the collected answers and the collected research, answer the question in plain language. Separate source-backed statements from general knowledge, name your sources, and end with a line that this is not a diagnosis.',
               writes: ['messages'],
             }),
-            mkNode('memory', 1360, 600, 'h_log', { title: 'Visit log', backend: 'memory', threadId: 'thread_id' }),
-            mkNode('human', 1620, 340, 'h_review', {
+            mkNode('memory', 2020, 620, 'h_log', { title: 'Visit log', backend: 'memory', threadId: 'thread_id' }),
+            mkNode('human', 2240, 400, 'h_review', {
               title: 'Clinic reviewer',
               prompt: 'Review the draft for safety: no invented guidance, sources named, urgent hand-offs present. Approve or send it back.',
               actions: ['approve', 'send_back'], writes: ['review_notes'],
             }),
-            mkNode('router', 1880, 340, 'h_decision', {
+            mkNode('router', 2480, 400, 'h_decision', {
               title: 'Decision',
               routes: [
                 { id: 'hr_approve', label: 'approve', expr: 'True' },
                 { id: 'hr_sendback', label: 'send_back', expr: "decision == 'send_back'" },
               ],
             }),
-            mkNode('end', 2120, 340, 'h_end', { title: 'End', output: 'messages[-1]' }),
+            mkNode('end', 2720, 400, 'h_end', { title: 'End', output: 'messages[-1]' }),
           ];
           const edges = [
-            { id: 'he1', from: 'h_start', to: 'h_intake', fromPort: null, kind: 'flow' },
-            { id: 'he2', from: 'h_intake', to: 'h_decide', fromPort: null, kind: 'flow' },
-            { id: 'he3', from: 'h_decide', to: 'h_router', fromPort: null, kind: 'flow' },
-            { id: 'he4', from: 'h_router', to: 'h_handoff', fromPort: 'hr_urgent', kind: 'flow' },
-            { id: 'he5', from: 'h_router', to: 'h_research', fromPort: 'hr_lookup', kind: 'flow' },
-            { id: 'he6', from: 'h_router', to: 'h_draft', fromPort: 'hr_general', kind: 'flow' },
-            { id: 'he7', from: 'h_web', to: 'h_research', fromPort: null, kind: 'resource', label: 'tools' },
-            { id: 'he8', from: 'h_research', to: 'h_draft', fromPort: null, kind: 'flow' },
-            { id: 'he9', from: 'h_draft', to: 'h_log', fromPort: null, kind: 'resource', label: 'checkpoint' },
-            { id: 'he10', from: 'h_draft', to: 'h_review', fromPort: null, kind: 'flow' },
-            { id: 'he11', from: 'h_review', to: 'h_decision', fromPort: null, kind: 'flow' },
-            { id: 'he12', from: 'h_decision', to: 'h_end', fromPort: 'hr_approve', kind: 'flow' },
-            { id: 'he13', from: 'h_decision', to: 'h_draft', fromPort: 'hr_sendback', kind: 'flow' },
-            { id: 'he14', from: 'h_handoff', to: 'h_end', fromPort: null, kind: 'flow' },
+            { id: 'he1', from: 'h_start', to: 'h_recall', fromPort: null, kind: 'flow' },
+            { id: 'he2', from: 'h_recall', to: 'h_intake', fromPort: null, kind: 'flow' },
+            { id: 'he3', from: 'h_intake', to: 'h_decide', fromPort: null, kind: 'flow' },
+            { id: 'he4', from: 'h_decide', to: 'h_router', fromPort: null, kind: 'flow' },
+            { id: 'he5', from: 'h_router', to: 'h_handoff', fromPort: 'hr_urgent', kind: 'flow' },
+            { id: 'he6', from: 'h_router', to: 'h_gap', fromPort: 'hr_lookup', kind: 'flow' },
+            { id: 'he7', from: 'h_router', to: 'h_gap', fromPort: 'hr_general', kind: 'flow' },
+            { id: 'he8', from: 'h_handoff', to: 'h_end', fromPort: null, kind: 'flow' },
+            { id: 'he9', from: 'h_gap', to: 'h_gap_router', fromPort: null, kind: 'flow' },
+            { id: 'he10', from: 'h_gap_router', to: 'h_ask', fromPort: 'hgr_need', kind: 'flow' },
+            { id: 'he11', from: 'h_gap_router', to: 'h_route2', fromPort: 'hgr_enough', kind: 'flow' },
+            { id: 'he12', from: 'h_gap_router', to: 'h_insufficient', fromPort: 'hgr_short', kind: 'flow' },
+            { id: 'he13', from: 'h_gap_router', to: 'h_route2', fromPort: 'hgr_else', kind: 'flow' },
+            { id: 'he14', from: 'h_ask', to: 'h_gap', fromPort: null, kind: 'flow' },
+            { id: 'he15', from: 'h_route2', to: 'h_research', fromPort: 'hr2_lookup', kind: 'flow' },
+            { id: 'he16', from: 'h_route2', to: 'h_draft', fromPort: 'hr2_general', kind: 'flow' },
+            { id: 'he17', from: 'h_web', to: 'h_research', fromPort: null, kind: 'resource', label: 'tools' },
+            { id: 'he18', from: 'h_research', to: 'h_draft', fromPort: null, kind: 'flow' },
+            { id: 'he19', from: 'h_draft', to: 'h_log', fromPort: null, kind: 'resource', label: 'checkpoint' },
+            { id: 'he20', from: 'h_draft', to: 'h_review', fromPort: null, kind: 'flow' },
+            { id: 'he21', from: 'h_review', to: 'h_decision', fromPort: null, kind: 'flow' },
+            { id: 'he22', from: 'h_decision', to: 'h_end', fromPort: 'hr_approve', kind: 'flow' },
+            { id: 'he23', from: 'h_decision', to: 'h_draft', fromPort: 'hr_sendback', kind: 'flow' },
+            { id: 'he24', from: 'h_insufficient', to: 'h_end', fromPort: null, kind: 'flow' },
           ];
           return {
             name: 'health-triage', nodes, edges,
@@ -205,6 +261,15 @@
               { key: 'research', type: 'any', reducer: null },
               { key: 'tool_result', type: 'any', reducer: null },
               { key: 'review_notes', type: 'str', reducer: null },
+              { key: 'user_memory', type: 'dict', reducer: null },
+              { key: 'memory_used', type: 'list', reducer: null },
+              { key: 'info_status', type: 'str', reducer: null },
+              { key: 'missing_info', type: 'list', reducer: null },
+              { key: 'questions', type: 'list', reducer: null },
+              { key: 'answers', type: 'dict', reducer: null },
+              { key: 'asked_fields', type: 'list', reducer: 'add' },
+              { key: 'clarify_round', type: 'int', reducer: null },
+              { key: 'resume_target', type: 'str', reducer: null },
             ],
           };
         },
@@ -229,6 +294,14 @@
 
   function closeTemplates() {
     modalUi.close(templatesModal());
+  }
+
+  function migrateSavedGraph(graph) {
+    if (!graph || !Array.isArray(graph.nodes)) return false;
+    const intake = graph.nodes.find((node) => node && node.id === 'h_intake' && node.type === 'llm');
+    if (!intake || !intake.config || Number(intake.config.maxTokens) !== 256) return false;
+    intake.config.maxTokens = 1024;
+    return true;
   }
 
   function loadTemplate(id) {
@@ -265,5 +338,6 @@
     openTemplates,
     closeTemplates,
     loadTemplate,
+    migrateSavedGraph,
   };
 })(globalThis.AGS = globalThis.AGS || {});

@@ -5,7 +5,7 @@ import { loadStudio, sourceFilesForLayers } from './load-studio.mjs';
 const AGS = loadStudio(sourceFilesForLayers(['core', 'domain']));
 const { groupAgentsByDepartment, departmentSlug, departmentLabel, departmentOverviewGraph, agentGraphFromDef } = AGS.domain.departments;
 
-test('departmentOverviewGraph lays out one seeded LLM per readable agent between Start and End', () => {
+test('departmentOverviewGraph lays out one Agent card per readable agent between Start and End', () => {
   const group = {
     id: 'research', label: 'Research', unassigned: false,
     agents: [
@@ -23,6 +23,9 @@ test('departmentOverviewGraph lays out one seeded LLM per readable agent between
     ['dept-end', 'end'],
   ]);
   assert.equal(graph.nodes[1].config.agentId, 'quant');
+  assert.equal(graph.nodes[1].config.agentCard, true);
+  assert.equal(graph.nodes[1].config.agentSteps, 1);
+  assert.equal(graph.nodes[2].config.agentCard, true);
   assert.equal(graph.nodes[1].config.title, 'Quant');
   assert.equal(graph.nodes[1].config.system, 'verify');
   assert.equal(graph.nodes[1].config.model, 'qwen3.5:9b-mlx');
@@ -66,6 +69,8 @@ test('departmentOverviewGraph resolves template instances so overview nodes carr
   const graph = departmentOverviewGraph({ id: 'finance', label: 'Finance', agents: [inst] }, templates);
   const node = graph.nodes.find((n) => n.type === 'llm');
   assert.equal(node.config.agentId, 'fire-critic');
+  assert.equal(node.config.agentCard, true);
+  assert.equal(node.config.agentSteps, 3);
   assert.equal(node.config.title, 'FIRE Critic');
   assert.equal(node.config.system, 'You defend FIRE readiness.');
   assert.equal(node.config.model, 'qwen3.8:27b-mxfp8');
@@ -160,6 +165,7 @@ test('agentGraphFromDef builds flow plus attached tools, memory and files', () =
   }];
   const graph = agentGraphFromDef({ id: 'risk-critic', name: 'Risk Critic', template: 'critic', params: { domain: 'portfolio risk' } }, templates);
   assert.equal(graph.nodes.filter((n) => n.type === 'llm').length, 2);
+  assert.equal(graph.nodes.filter((n) => n.type === 'llm').some((n) => n.config.agentCard), false, 'steps inside an agent graph stay LLM cards');
   assert.equal(graph.nodes.filter((n) => n.type === 'tool').length, 1);
   assert.equal(graph.nodes.filter((n) => n.type === 'memory').length, 1);
   assert.equal(graph.nodes.filter((n) => n.type === 'file').length, 1);

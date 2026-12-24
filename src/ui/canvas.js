@@ -6,7 +6,7 @@
 
   const { esc } = AGS.core.util;
   const { state } = AGS.core.store;
-  const { NODE_TYPES, hasInput, hasOutput } = AGS.domain.vocabulary;
+  const { NODE_TYPES, AGENT_CARD, isAgentCard, hasInput, hasOutput } = AGS.domain.vocabulary;
   const { isTemplateBinding } = AGS.domain.graph;
   const ICONS = AGS.ui.icons;
   const dom = AGS.core.dom;
@@ -16,6 +16,11 @@
 
   function nodeSummary(n) {
     const c = n.config;
+    if (isAgentCard(n)) {
+      const steps = Number.isFinite(c.agentSteps) && c.agentSteps > 0 ? c.agentSteps : null;
+      const model = c.model || 'no model';
+      return steps ? `${steps} step${steps === 1 ? '' : 's'} \u00b7 ${model}` : model;
+    }
     switch (n.type) {
       case 'start': return `in: ${c.inputs || '\u2014'}`;
       case 'llm': {
@@ -26,6 +31,9 @@
       case 'tool': return `${c.tool} \u00b7 ${c.timeout}s timeout`;
       case 'router': return `${(c.routes || []).length} branches`;
       case 'human': return c.prompt || 'wait for approval';
+      case 'recall': return `${(c.keys || []).length} key${(c.keys || []).length === 1 ? '' : 's'} remembered`;
+      case 'gap': return `${(c.fields || []).length} field${(c.fields || []).length === 1 ? '' : 's'} checked`;
+      case 'ask': return `${(c.questions || []).length || 'run'} question(s)`;
       case 'memory': return `${c.backend} \u00b7 ${c.threadId}`;
       case 'file': return c.path || '\u2014';
       case 'end': return `out: ${c.output || '\u2014'}`;
@@ -34,7 +42,11 @@
   }
 
   function nodeHtml(n) {
-    const def = NODE_TYPES[n.type];
+    const agentCard = isAgentCard(n);
+    const def = agentCard ? AGENT_CARD : NODE_TYPES[n.type];
+    const cardType = agentCard ? 'agent' : n.type;
+    const cardClass = agentCard ? ' agent-card' : '';
+    const cardTitle = agentCard ? ' title="Built agent - double-click to open its graph"' : '';
     const status = state.nodeStatus[n.id] || 'idle';
     const selected = state.selection.kind === 'node' && state.selection.id === n.id;
     const inPort = hasInput(n.type) ? `<span class="port" data-dir="in" data-node="${esc(n.id)}" title="Input"></span>` : '';
@@ -50,10 +62,10 @@
     </div>` : '';
     const writes = (n.config.writes || []).filter(Boolean);
     const writesHtml = writes.length ? `<div class="node-writes">${writes.slice(0, 3).map((w) => `<span>${esc(w)}</span>`).join('')}${writes.length > 3 ? `<span>+${writes.length - 3}</span>` : ''}</div>` : '';
-    return `<div class="node type-${n.type}${selected ? ' selected' : ''}" data-id="${esc(n.id)}" data-status="${status}" style="--c:${def.color};transform:translate(${n.x}px, ${n.y}px)">
+    return `<div class="node type-${cardType}${cardClass}${selected ? ' selected' : ''}" data-id="${esc(n.id)}" data-status="${status}"${cardTitle} style="--c:${def.color};transform:translate(${n.x}px, ${n.y}px)">
     ${inPort}${outPort}
     <div class="node-head">
-      <span class="node-glyph">${ICONS[n.type]}</span>
+      <span class="node-glyph">${agentCard ? ICONS.agent : ICONS[n.type]}</span>
       <span class="node-kind">${def.label}</span>
       <button class="node-run" title="Test this node (mock)" aria-label="Test this node">
         <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M8 5.5v13l10-6.5-10-6.5z"/></svg>
@@ -183,5 +195,5 @@
     dom.edgesEl.innerHTML = html;
   }
 
-  AGS.ui.canvas = { NODE_W, renderNodes, renderEdges, scheduleEdges, edgeLabel, curve };
+  AGS.ui.canvas = { NODE_W, nodeHtml, renderNodes, renderEdges, scheduleEdges, edgeLabel, curve };
 })(globalThis.AGS = globalThis.AGS || {});

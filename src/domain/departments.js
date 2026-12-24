@@ -60,7 +60,7 @@
     const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
     const union = (key) => [...new Set(steps.flatMap((s) => list(s && s[key])))];
     const pick = (key, vals) => (vals.length ? vals : list(resolved[key]));
-    return graph.llmSeedFromDef({
+    const seed = graph.llmSeedFromDef({
       ...resolved,
       system: resolved.system || first.system || '',
       model: resolved.model || first.model || '',
@@ -69,6 +69,9 @@
       mcp: pick('mcp', union('mcp')),
       maxIterations: Math.max(1, resolved.maxIterations || 1, ...steps.map((s) => (s && Number.isFinite(s.maxIterations) ? s.maxIterations : 1))),
     });
+    seed.agentCard = true;
+    seed.agentSteps = steps.length;
+    return seed;
   }
 
   /* Overview layout for one department: Start -> one seeded LLM node per

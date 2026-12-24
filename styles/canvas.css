@@ -106,6 +106,8 @@
   z-index: 2;
 }
 .node:hover { border-color: color-mix(in srgb, var(--c) 62%, #34405a); }
+.node.agent-card { border-color: color-mix(in srgb, var(--c) 55%, #26303f); }
+.node.agent-card:hover { border-color: color-mix(in srgb, var(--c) 82%, #34405a); }
 .node.selected {
   border-color: rgba(124, 140, 255, 0.9);
   box-shadow: 0 0 0 1px rgba(124, 140, 255, 0.55), 0 18px 44px -18px rgba(0, 0, 0, 0.95);

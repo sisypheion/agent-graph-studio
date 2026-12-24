@@ -29,7 +29,7 @@
     "conditional_loop": [
       {
         "level": "warn",
-        "text": "Conditional loop detected: Intake -> Category -> Branches -> Intake (closes on a router branch; intended pattern, check the route conditions)"
+        "text": "Conditional loop detected: Intake -> Category -> Branches -> Intake (the loop includes a router branch; intended pattern, check the route conditions)"
       }
     ],
     "undeclared_channel_write": [

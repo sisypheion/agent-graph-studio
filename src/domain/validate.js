@@ -13,6 +13,26 @@
     if (effects.fx) fx = { ...fx, ...effects.fx };
   }
 
+  function cycleIncludesRouterExit(cycle, nodeById, flow) {
+    const cycleNodes = new Set(cycle);
+    const canExit = (id, seen) => {
+      if (cycleNodes.has(id) || seen.has(id)) return false;
+      const node = nodeById(id);
+      if (!node) return false;
+      if (node.type === 'end') return true;
+      const nextSeen = new Set(seen);
+      nextSeen.add(id);
+      return flow.some((e) => e.from === id && canExit(e.to, nextSeen));
+    };
+    for (const id of cycleNodes) {
+      if (nodeById(id)?.type !== 'router') continue;
+      if (flow.some((e) => e.from === id && e.fromPort && canExit(e.to, new Set()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function findCycle() {
     const state = getState();
     const nodeById = (id) => state.nodes.find((n) => n.id === id);
@@ -25,7 +45,6 @@
     const color = new Map();
     const stack = [];
     let cycle = null;
-    let cycleEdge = null;
     const dfs = (id) => {
       color.set(id, 1);
       stack.push(id);
@@ -33,7 +52,6 @@
         if (cycle) return;
         if (color.get(next) === 1) {
           cycle = stack.slice(stack.indexOf(next)).concat(next);
-          cycleEdge = flow.find((e) => e.from === id && e.to === next);
           return;
         }
         if (!color.get(next)) dfs(next);
@@ -43,12 +61,11 @@
       color.set(id, 2);
     };
     for (const n of state.nodes) if (!color.get(n.id)) dfs(n.id);
-    /* A cycle closed by a conditional router branch is the loop-back pattern
+    /* A loop with a router branch that can exit is the loop-back pattern
        LangGraph supports (e.g. send the draft back after review); flag it as a
-       warning-shaped note. A cycle over unconditional flow edges is a real
-       error: the graph re-visits a node on every path. */
-    const conditionalBack = cycleEdge && cycleEdge.fromPort
-      && nodeById(cycleEdge.from)?.type === 'router';
+       warning-shaped note. A cycle with no way out is a real error: the graph
+       re-visits a node on every path. */
+    const conditionalBack = Boolean(cycle && cycleIncludesRouterExit(cycle, nodeById, flow));
     return cycle ? { path: cycle, conditionalBack } : null;
   }
 
@@ -74,7 +91,7 @@
     const cycle = findCycle();
     if (cycle) {
       if (cycle.conditionalBack) {
-        issues.push({ level: 'warn', text: 'Conditional loop detected: ' + cycle.path.map((id) => nodeById(id)?.config.title || id).join(' -> ') + ' (closes on a router branch; intended pattern, check the route conditions)' });
+        issues.push({ level: 'warn', text: 'Conditional loop detected: ' + cycle.path.map((id) => nodeById(id)?.config.title || id).join(' -> ') + ' (the loop includes a router branch; intended pattern, check the route conditions)' });
       } else {
         issues.push({ level: 'error', text: 'Cycle detected: ' + cycle.path.map((id) => nodeById(id)?.config.title || id).join(' -> ') });
       }

@@ -21,6 +21,8 @@
     resume: null,
     lastMessage: 'Where is my refund?',
     chat: [],
+    queuedChat: [],
+    documents: [],
     consoleTab: 'log',
   };
 
