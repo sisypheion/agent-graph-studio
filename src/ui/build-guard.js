@@ -27,7 +27,7 @@
   }
 
   async function check() {
-    if (!AGS.core.http.isServedOrigin() || inFlight) return stale;
+    if (!AGS.core.http.isLocalServe() || inFlight) return stale;
     inFlight = true;
     try {
       const data = await AGS.core.http.fetchJson('/api/build');

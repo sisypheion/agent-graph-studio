@@ -4,7 +4,7 @@
   AGS.engine = AGS.engine || {};
 
   const { state } = AGS.core.store;
-  const { isServedOrigin } = AGS.core.http;
+  const { isLocalServe } = AGS.core.http;
   const { NODE_TYPES } = AGS.domain.vocabulary;
   const { outputLine } = AGS.engine.mock;
   const {
@@ -20,7 +20,7 @@
   }
 
   function isServed() {
-    return isServedOrigin() && typeof fetch === 'function';
+    return isLocalServe() && typeof fetch === 'function';
   }
 
   function nodeById(id) {

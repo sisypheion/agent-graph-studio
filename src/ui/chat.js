@@ -225,7 +225,7 @@
   }
 
   async function runChatTurn(input, epoch) {
-    const served = AGS.core.http.isServedOrigin();
+    const served = AGS.core.http.isLocalServe();
     const realrun = AGS.engine.realrun;
     const realReady = !!(realrun && realrun.isServed());
     if (served && !realReady) {

@@ -439,7 +439,7 @@
   }
 
   function realExecutionMissing() {
-    return AGS.core.http.isServedOrigin()
+    return AGS.core.http.isLocalServe()
       && !(AGS.engine.realrun && AGS.engine.realrun.isServed());
   }
 

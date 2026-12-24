@@ -8,8 +8,8 @@ const SCHEMA_KEYS = [
 ];
 const HEADER_KEYS = [...SCHEMA_KEYS, 'graph', 'schema_len', 'steps'];
 
-function boot(protocol = 'http:') {
-  globalThis.location = { protocol };
+function boot(protocol = 'http:', hostname = '127.0.0.1') {
+  globalThis.location = { protocol, hostname };
   const AGS = loadStudio(sourceFilesForLayers(['core', 'domain', 'engine']));
   AGS.domain.graph.configure({ getState: () => AGS.core.store.state });
   AGS.domain.exporter.configure({ getState: () => AGS.core.store.state });
@@ -285,4 +285,20 @@ test('file:// skips trace POSTs and a failed POST never breaks the run', async (
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.equal(attempts, 5);
+});
+
+test('hosted https pages skip trace POSTs', async () => {
+  const hostedAgs = boot('https:', 'sisypheion.dev');
+  const hostedState = seed(hostedAgs);
+  let hostedCalls = 0;
+  await withFetch(async () => {
+    hostedCalls += 1;
+    return { ok: true, status: 200 };
+  }, async () => {
+    const result = await hostedAgs.engine.run.executePlan(planOf(hostedState), { input: 'hi', speed: 1 });
+    assert.equal(result.cancelled, false);
+    hostedAgs.engine.run.finishRun();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(hostedCalls, 0);
 });
