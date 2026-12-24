@@ -39,7 +39,7 @@ function installDom(pageBuild) {
 async function withServed(buildRef, fn) {
   const prevFetch = globalThis.fetch;
   const prevLocation = globalThis.location;
-  globalThis.location = { protocol: 'http:', reload() { this.reloaded = true; } };
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1', reload() { this.reloaded = true; } };
   globalThis.fetch = async () => ({
     ok: true,
     status: 200,

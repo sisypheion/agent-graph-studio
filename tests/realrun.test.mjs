@@ -103,7 +103,7 @@ async function waitFor(predicate, label) {
 async function withHooks(fetchImpl, fn) {
   const previousFetch = globalThis.fetch;
   const previousLocation = globalThis.location;
-  globalThis.location = { protocol: 'http:' };
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
   globalThis.fetch = fetchImpl;
   const calls = [];
   stubHooks(calls);
@@ -552,7 +552,7 @@ test('runGraph refuses to start on a stale served page', async () => {
   let executed = false;
   const previousLocation = globalThis.location;
   const previousExecute = realrun.execute;
-  globalThis.location = { protocol: 'http:' };
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
   realrun.execute = async () => { executed = true; return { cancelled: false }; };
   stubHooks(calls);
   runEngine.configure({ isStalePage: () => true });
@@ -576,7 +576,7 @@ test('runGraph fails loudly on a served page when realrun did not load', async (
   const previousLocation = globalThis.location;
   const previousRealrun = AGS.engine.realrun;
   const previousFetch = globalThis.fetch;
-  globalThis.location = { protocol: 'http:' };
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
   globalThis.fetch = async () => { throw new Error('no HTTP request expected'); };
   delete AGS.engine.realrun;
   stubHooks(calls);
@@ -595,7 +595,7 @@ test('runGraph fails loudly on a served page when realrun did not load', async (
   }
 });
 
-test('isServed gates on http(s) protocol and fetch', () => {
+test('isServed gates on loopback serve origins and fetch', () => {
   const previousLocation = globalThis.location;
   const previousFetch = globalThis.fetch;
   try {
@@ -603,8 +603,12 @@ test('isServed gates on http(s) protocol and fetch', () => {
     assert.equal(realrun.isServed(), false);
     globalThis.location = { protocol: 'file:' };
     assert.equal(realrun.isServed(), false);
-    globalThis.location = { protocol: 'http:' };
+    globalThis.location = { protocol: 'https:', hostname: 'sisypheion.dev' };
     globalThis.fetch = async () => ({ ok: true });
+    assert.equal(realrun.isServed(), false);
+    globalThis.location = { protocol: 'http:', hostname: 'localhost' };
+    assert.equal(realrun.isServed(), true);
+    globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
     assert.equal(realrun.isServed(), true);
   } finally {
     if (previousLocation === undefined) delete globalThis.location;

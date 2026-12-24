@@ -4,10 +4,7 @@
   AGS.engine = AGS.engine || {};
 
   const { ident } = AGS.domain.exporter;
-  const RUNS_OK = typeof location !== 'undefined'
-    && !!location
-    && typeof location.protocol === 'string'
-    && location.protocol.startsWith('http');
+  const RUNS_OK = AGS.core.http.isLocalServe();
 
   function truncPair(s, n = 200) {
     const text = String(s == null ? '' : s);

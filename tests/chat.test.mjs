@@ -244,7 +244,7 @@ test('chat turn attaches its newly created documents and opens the selected one'
   ensureNavBound();
   const previousLocation = globalThis.location;
   const previousFetch = globalThis.fetch;
-  globalThis.location = { protocol: 'http:' };
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
   globalThis.fetch = async () => { throw new Error('unexpected fetch'); };
   const earlier = AGS.ui.documents.add({ title: 'Earlier', text: 'Old output' });
   let created = null;
@@ -284,7 +284,7 @@ test('interruptAndSend drops a stale turn and delivers the queued message', asyn
   resetChatState();
   const previousLocation = globalThis.location;
   const previousFetch = globalThis.fetch;
-  globalThis.location = { protocol: 'http:' };
+  globalThis.location = { protocol: 'http:', hostname: '127.0.0.1' };
   globalThis.fetch = async () => { throw new Error('unexpected fetch'); };
   const runs = [];
   const interrupts = [];
