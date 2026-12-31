@@ -86,6 +86,51 @@ test('departmentOverviewGraph routes agents through a supervisor with per-agent 
   );
 });
 
+test('departmentOverviewGraph gives the director budgeted re-ask tools for supervised members', () => {
+  const group = {
+    id: 'finance', label: 'Finance', unassigned: false,
+    agents: [
+      { id: 'fire', name: 'FIRE', maxTokens: 2048, system: 'fire criteria' },
+      { id: 'tax', name: 'Tax', maxTokens: 2048, system: 'tax criteria' },
+      {
+        id: 'director', name: 'Director', system: 'brief the owner',
+        writes: ['messages'],
+        contextKeys: ['fire', 'tax'],
+        supervises: ['fire', 'tax'],
+        dispatchesTo: ['fire', 'tax'],
+        maxDispatches: 2,
+      },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  assert.deepEqual(byId.get('dept-director').config.dispatches, [
+    { agent: 'fire', node: 'dept-fire', tool: 'ask_fire' },
+    { agent: 'tax', node: 'dept-tax', tool: 'ask_tax' },
+  ]);
+  assert.equal(byId.get('dept-director').config.maxDispatches, 2);
+  // Members never dispatch; the budget lives on the director alone.
+  assert.equal(byId.get('dept-fire').config.dispatches, undefined);
+  assert.equal(byId.get('dept-fire').config.maxDispatches, undefined);
+});
+
+test('departmentOverviewGraph omits dispatch entries members not present in the group', () => {
+  const group = {
+    id: 'finance', label: 'Finance', unassigned: false,
+    agents: [
+      { id: 'fire', name: 'FIRE', maxTokens: 2048 },
+      {
+        id: 'director', name: 'Director', system: 'brief the owner',
+        writes: ['messages'], supervises: ['fire', 'tax'],
+        dispatchesTo: ['fire', 'tax'], maxDispatches: 3,
+      },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  const director = graph.nodes.find((n) => n.id === 'dept-director');
+  assert.deepEqual(director.config.dispatches, [{ agent: 'fire', node: 'dept-fire', tool: 'ask_fire' }]);
+});
+
 test('departmentOverviewGraph keeps a no-supervisor department fan-out with no extra schema', () => {
   const group = {
     id: 'plain', label: 'Plain', unassigned: false,

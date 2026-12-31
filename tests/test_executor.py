@@ -532,25 +532,30 @@ class RecordingChatModel(StubModel):
 
 
 class ToolCallingModel:
-    """Chat model: one tool call, then final prose carrying the tool's data."""
+    """Scripted chat model: 'TOOLCALL' emits one tool call, a string answers."""
 
-    def __init__(self, tool_name="probe"):
+    _DEFAULT_LAST = "Portfolio drift is 3.2pp against targets."
+
+    def __init__(self, script=None, tool_name="probe", tool_args=None):
         self.calls = []
         self.tool_name = tool_name
+        self.tool_args = tool_args or {"q": "weights"}
+        self.script = list(script) if script else ["TOOLCALL", self._DEFAULT_LAST]
 
     def chat(self, model, messages, tools=None, **kwargs):
         self.calls.append([dict(message) for message in messages])
-        if len(self.calls) == 1:
+        step = self.script[min(len(self.calls), len(self.script)) - 1]
+        if step == "TOOLCALL":
             return {
                 "message": {
                     "role": "assistant",
                     "content": "",
                     "tool_calls": [
-                        {"function": {"name": self.tool_name, "arguments": {"q": "weights"}}}
+                        {"function": {"name": self.tool_name, "arguments": self.tool_args}}
                     ],
                 }
             }
-        return {"message": {"role": "assistant", "content": "Portfolio drift is 3.2pp against targets."}}
+        return {"message": {"role": "assistant", "content": step}}
 
 
 class FakeTool:
@@ -738,6 +743,123 @@ class ExecutorAgentModeTest(unittest.TestCase):
             self.assertIn("## ", text)
             self.assertIn("Portfolio Researcher", text)
             self.assertIn("note body", text)
+
+    def test_director_dispatch_runs_member_and_respects_budget(self):
+        graph = {
+            "name": "director-dispatch",
+            "schema": [
+                {"key": "messages", "type": "messages", "reducer": "add_messages"},
+                {"key": "risk-verdict", "type": "str"},
+            ],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "dept-risk",
+                    "type": "llm",
+                    "config": {
+                        "title": "Risk Critic",
+                        "model": "local-test",
+                        "system": "Risk system.",
+                        "writes": ["risk-verdict"],
+                    },
+                },
+                {
+                    "id": "director",
+                    "type": "llm",
+                    "config": {
+                        "title": "Finance Director",
+                        "model": "local-test",
+                        "system": "Brief the owner.",
+                        "writes": ["messages"],
+                        "maxDispatches": 1,
+                        "dispatches": [
+                            {"agent": "risk", "node": "dept-risk", "tool": "ask_risk"}
+                        ],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "director", "kind": "flow"},
+                {"from": "director", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = ToolCallingModel(
+            script=[
+                "TOOLCALL",
+                "QQQ 27.8% confirmed by the risk critic.",
+                "TOOLCALL",
+                "Brief: drawdown inside budget.",
+            ],
+            tool_name="ask_risk",
+            tool_args={"question": "confirm today's QQQ weight"},
+        )
+        run = GraphExecutor(graph, model).run("What drifted today?")
+        self.assertEqual(run.status, "completed")
+
+        # The member ran as a dispatch, never as a parent node.
+        self.assertFalse(any(e["node_id"] == "dept-risk" for e in run.events))
+        self.assertNotIn("risk-verdict", run.result)
+
+        kinds = [(e["status"], e["output"]) for e in run.events if e["status"].startswith("dispatch")]
+        self.assertIn(
+            ("dispatch", {"agent": "risk", "node": "dept-risk", "question": "confirm today's QQQ weight"}),
+            kinds,
+        )
+        done = [o for s, o in kinds if s == "dispatch_done"]
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0]["agent"], "risk")
+        self.assertEqual(done[0]["chars"], len("QQQ 27.8% confirmed by the risk critic."))
+
+        # Call 2 is the dispatched member asking fresh with just the question.
+        dispatched = model.calls[1]
+        self.assertEqual(
+            [m["content"] for m in dispatched if m.get("role") == "user"],
+            ["confirm today's QQQ weight"],
+        )
+
+        # The sub answer reached the director's conversation...
+        director_call3 = model.calls[2]
+        tool_turns = [m for m in director_call3 if m.get("role") == "tool"]
+        self.assertTrue(any("QQQ 27.8%" in m["content"] for m in tool_turns))
+        # ...and the second ask hit the budget instead of running the member again:
+        # the budget-exhausted note is the newest tool answer in the conversation.
+        second_call_tool_turns = [m for m in model.calls[3] if m.get("role") == "tool"]
+        self.assertEqual(len(second_call_tool_turns), 2)
+        self.assertIn("Dispatch budget exhausted", second_call_tool_turns[-1]["content"])
+        self.assertIn("QQQ 27.8%", second_call_tool_turns[0]["content"])
+        self.assertEqual(len(model.calls), 4)
+
+    def test_dispatch_without_budget_degrades_to_plain_llm(self):
+        graph = {
+            "name": "director-no-budget",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "director",
+                    "type": "llm",
+                    "config": {
+                        "title": "Finance Director",
+                        "model": "local-test",
+                        "system": "Brief the owner.",
+                        "writes": ["messages"],
+                        "dispatches": [{"agent": "risk", "node": "dept-risk", "tool": "ask_risk"}],
+                        # maxDispatches unset -> 0 -> no dispatch tools.
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "director", "kind": "flow"},
+                {"from": "director", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = RecordingChatModel(contents=("plain brief",))
+        run = GraphExecutor(graph, model).run("hi")
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(run.result["messages"][-1]["content"], "plain brief")
+        self.assertEqual(len(model.calls), 1)
 
 
 if __name__ == "__main__":

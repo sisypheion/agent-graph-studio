@@ -72,6 +72,10 @@
       writes: stringList(d.writes),
       contextKeys: stringList(d.contextKeys),
       supervises: stringList(d.supervises),
+      dispatchesTo: stringList(d.dispatchesTo),
+      maxDispatches: Number.isFinite(d.maxDispatches) && d.maxDispatches > 0
+        ? Math.round(d.maxDispatches)
+        : 0,
       memory,
       files,
       template: typeof d.template === 'string' && d.template.trim() ? d.template.trim() : null,
@@ -169,6 +173,8 @@
     if (d.maxTokens >= 64) seed.maxTokens = d.maxTokens;
     if (d.writes.length) seed.writes = d.writes;
     if (d.contextKeys.length) seed.contextKeys = d.contextKeys;
+    if (d.dispatchesTo.length) seed.dispatchesTo = d.dispatchesTo;
+    if (d.maxDispatches) seed.maxDispatches = d.maxDispatches;
     return seed;
   }
 

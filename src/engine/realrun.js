@@ -221,6 +221,24 @@
         fx.log(`  ${outputLine(ev.output)}`, 'output');
         if (state.selection.kind === 'node' && state.selection.id === node.id) fx.renderInspector();
         prevNodeId = node.id;
+      } else if (ev.status === 'dispatch' || ev.status === 'dispatch_done') {
+        /* A director re-asking a department member mid-run: name the member
+           in the chat and flip its canvas status so the owner always sees
+           who is working on the request. */
+        const out = ev.output || {};
+        const target = (out.node && nodeById(out.node)) || null;
+        const label = (target && target.config && target.config.title) || out.agent || 'member';
+        if (target && ev.status === 'dispatch') fx.setNodeStatus(target.id, 'running');
+        if (target && ev.status === 'dispatch_done') fx.setNodeStatus(target.id, 'done');
+        if (ev.status === 'dispatch') {
+          const q = String(out.question || '').trim();
+          const line = `  ↻ ${node.config.title || node.id} is asking ${label}${q ? `: ${q}` : ''}`;
+          fx.log(line, 'head');
+          if (chatOutputs) fx.pushChat('trace', `↻ ${label} is working on your request…`);
+        } else {
+          fx.log(`  ↳ ${label} answered (${out.chars ?? 0} chars)`, 'output');
+          if (chatOutputs) fx.pushChat('trace', `↳ ${label} answered.`);
+        }
       } else if (ev.status === 'waiting_human' || ev.status === 'waiting_breakpoint' || ev.status === 'waiting_ask') {
         fx.setNodeStatus(node.id, 'paused');
         if (ev.status === 'waiting_ask') askQuestions = (ev.output && ev.output.questions) || [];

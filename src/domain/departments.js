@@ -129,6 +129,21 @@
     for (const n of agentNodes) {
       if (supervisedIds.includes(n.config.agentId)) n.config.writes = [n.config.agentId];
     }
+    /* The director may send requests back into the department: a def-level
+       `dispatchesTo` names the members it can re-ask, and `maxDispatches`
+       bounds how many times it may do so before answering the owner. */
+    if (supervisorId && supervisedIds.length) {
+      const directorNode = nodes.find((n) => n.id === 'dept-' + supervisorId);
+      const entries = supervisorDef.def.dispatchesTo
+        .filter((id) => supervisedIds.includes(id))
+        .map((id) => ({
+          agent: id,
+          node: nodeIdFor(id),
+          tool: 'ask_' + id.replace(/[^a-zA-Z0-9]/g, '_'),
+        }));
+      if (entries.length) directorNode.config.dispatches = entries;
+      if (supervisorDef.def.maxDispatches) directorNode.config.maxDispatches = supervisorDef.def.maxDispatches;
+    }
     const edges = [];
     const endNode = nodes[nodes.length - 1];
     const hasDirector = !!(supervisorId && supervisedIds.length);
