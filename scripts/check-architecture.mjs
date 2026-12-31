@@ -20,6 +20,8 @@ const SIZE_ALLOWLIST = {
   'src/features/templates.js': 'declarative template data tables (nodes/edges/schema), one template per entry',
   'src/ui/inspector.js': 'cohesive inspector HTML and bindings for every node type',
   'src/features/resources.js': 'one palette machine: template, component, and design card kinds share the render/CRUD flow',
+  'src/domain/graph.js': 'graph normalization and seeding: every agent and graph field resolves through one normalize pass',
+  'src/engine/realrun.js': 'real-run NDJSON event loop: every runtime event status renders through one handler chain',
   'src/features/copilot/drawer.js': 'cohesive copilot drawer UI: dry-run proposal cards, apply/undo snapshots and model selector',
   'src/engine/run.js': 'run planning, pause/resume and the real/mock execution entry points in one state machine',
 };
