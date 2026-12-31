@@ -43,6 +43,22 @@ MAX_TRACE_BODY = 256 * 1024  # run-trace records stay small; rejects runaway bod
 MODEL_TTL = 120.0
 MEMORY_VAULT = MemoryVault()
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_API_GET_PREFIXES = ("/api/", "/runs", "/output-templates", "/components/", "/agents/")
+
+_SERVED_STATIC_PREFIXES = ("src/", "styles/")
+
+
+def _static_served(path: str) -> bool:
+    """True for the only non-API paths the browser needs: the app itself.
+
+    The studio is a local editor whose files change in place; serving the
+    whole tree would also expose runtime data (``data/``, ``runs/``) and
+    source that is not part of the page (``server/``, ``tests/``), so the
+    static fall-through serves the allowlisted prefixes and nothing else.
+    """
+    if path in ("/", "/index.html"):
+        return True
+    return path.lstrip("/").startswith(_SERVED_STATIC_PREFIXES)
 
 FRONTEND_PARTS = ("index.html", "src", "styles")
 SERVER_PARTS = ("serve.py", "server")
@@ -989,13 +1005,21 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def memory_loopback_ok(self):
+    def loopback_gate(self):
+        """Host/Origin gate for every API route, static fall-through excepted.
+
+        A request whose Host is not loopback reads as a DNS-rebinding
+        attempt (an attacker's domain resolves to 127.0.0.1, so the
+        connection is local but the page is foreign). A same-origin
+        browser POST always carries a loopback Origin; curl and other
+        local clients may omit the Origin header entirely.
+        """
         if not _loopback_host(self.headers.get("Host")):
-            self.send_json({"error": "memory API is loopback-only"}, 403)
+            self.send_json({"error": "loopback-only API"}, 403)
             return False
         origin = self.headers.get("Origin")
         if origin and not _loopback_origin(origin):
-            self.send_json({"error": "memory API is loopback-only"}, 403)
+            self.send_json({"error": "loopback-only API"}, 403)
             return False
         return True
 
@@ -1057,6 +1081,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_index()
             return
+        if path.startswith(_API_GET_PREFIXES) and not self.loopback_gate():
+            return
         if path == "/api/build":
             self.send_json(
                 {
@@ -1075,8 +1101,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(payload, 502 if payload.get("error") else 200)
             return
         if path == "/api/memory":
-            if not self.memory_loopback_ok():
-                return
             try:
                 listing = MEMORY_VAULT.list_items()
             except VaultError as exc:
@@ -1085,8 +1109,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"path": str(MEMORY_VAULT.path), **listing})
             return
         if path == "/api/memory/export":
-            if not self.memory_loopback_ok():
-                return
             try:
                 body = json.dumps(MEMORY_VAULT.export(), indent=2).encode("utf-8")
             except VaultError as exc:
@@ -1283,16 +1305,28 @@ class Handler(SimpleHTTPRequestHandler):
                 "truncated": truncated,
             })
             return
+        if not _static_served(path):
+            self.send_error(404)
+            return
         if any(part.startswith(".") for part in path.split("/") if part):
             self.send_error(404)
             return
         super().do_GET()
 
+    def do_HEAD(self):
+        path = unquote(urlparse(self.path).path)
+        # HEAD mirrors the GET allowlist: existence probes against runtime
+        # data or server source must 404, not return header-only 200s.
+        if not _static_served(path) and path not in ("/", "/index.html"):
+            self.send_error(404)
+            return
+        super().do_HEAD()
+
     def do_POST(self):
         path = unquote(urlparse(self.path).path)
+        if not self.loopback_gate():
+            return
         if path == "/api/memory/items":
-            if not self.memory_loopback_ok():
-                return
             payload = self.read_json_body()
             if payload is None:
                 return
@@ -1307,8 +1341,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True, **result})
             return
         if path == "/api/memory/import":
-            if not self.memory_loopback_ok():
-                return
             payload = self.read_json_body()
             if payload is None:
                 return
@@ -1326,8 +1358,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True, **summary})
             return
         if path == "/api/memory/reveal":
-            if not self.memory_loopback_ok():
-                return
             target = Path(MEMORY_VAULT.path)
             revealed = "file"
             if not target.exists():
@@ -1718,9 +1748,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         path = unquote(urlparse(self.path).path)
+        if not self.loopback_gate():
+            return
         if path.startswith("/api/memory/items/"):
-            if not self.memory_loopback_ok():
-                return
             item_id = path[len("/api/memory/items/") :]
             payload = self.read_json_body()
             if payload is None:
@@ -1742,9 +1772,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = unquote(urlparse(self.path).path)
+        if not self.loopback_gate():
+            return
         if path.startswith("/api/memory/items/"):
-            if not self.memory_loopback_ok():
-                return
             item_id = path[len("/api/memory/items/") :]
             try:
                 MEMORY_VAULT.delete(item_id)

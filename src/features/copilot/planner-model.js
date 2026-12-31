@@ -214,30 +214,47 @@
   async function chatPlanOnce(model, messages, fetchImpl = globalThis.fetch) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 180000);
-    let res;
+    let data;
     try {
-      res = await fetchImpl('/ollama/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
+      if (String(model).startsWith('cloud:')) {
+        /* Cloud path: browser-direct provider call. fetchCloud fails closed on
+           missing consent / key / https, and its refusal copy names the Connect
+           models dialog — pass those errors through untouched. */
+        data = await AGS.domain.cloudmodels.fetchCloud(
           model,
-          stream: false,
-          think: false,
-          options: { temperature: 0, num_predict: 512 },
-          messages,
-          tools: copilotToolSpecs(),
-        }),
-      });
+          { messages, tools: copilotToolSpecs() },
+          { fetchImpl, signal: controller.signal },
+        );
+      } else {
+        let res;
+        try {
+          res = await fetchImpl('/ollama/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              model,
+              stream: false,
+              think: false,
+              options: { temperature: 0, num_predict: 512 },
+              messages,
+              tools: copilotToolSpecs(),
+            }),
+          });
+        } catch (err) {
+          if (err && err.name === 'AbortError') throw new Error('the model took longer than 180 seconds');
+          throw new Error(`could not reach the local model bridge (${err.message || err})`);
+        }
+        data = await res.json().catch(() => null);
+        if (!res.ok || !data) throw new Error((data && data.error) || `bridge returned HTTP ${res.status}`);
+      }
     } catch (err) {
       if (err && err.name === 'AbortError') throw new Error('the model took longer than 180 seconds');
-      throw new Error(`could not reach the local model bridge (${err.message || err})`);
+      throw err;
     } finally {
       clearTimeout(timer);
     }
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data) throw new Error((data && data.error) || `bridge returned HTTP ${res.status}`);
-    if (data.error) throw new Error(data.error);
+    if (data.error) throw new Error(typeof data.error === 'object' && data.error && data.error.message ? data.error.message : String(data.error));
     const msg = data.message || {};
     const rawCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     const calls = rawCalls.map((tc) => {

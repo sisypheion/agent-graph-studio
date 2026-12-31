@@ -435,7 +435,8 @@
     const select = document.getElementById('copilot-model');
     if (!badge || !select) return;
     copilotModelName = select.value || 'rules';
-    badge.textContent = copilotModelName === 'rules' ? 'offline rules' : 'local model';
+    badge.textContent = copilotModelName === 'rules' ? 'offline rules'
+      : /^cloud:.+\/.+/.test(copilotModelName) ? 'cloud (billed)' : 'local model';
     localStorage.setItem(COPILOT_MODEL_KEY, copilotModelName);
   }
 
@@ -469,8 +470,15 @@
         return `<option value="${esc(m.name)}" title="${esc(m.name)}">${esc(label)}</option>`;
       })
     );
+    /* Cloud rows come from the consent gate: nothing cloud appears until the
+       user has connected a provider in the Connect models dialog. */
+    const cloudOpt = AGS.features.cloudConsent.pickerOptions();
+    options.push(...cloudOpt);
     select.innerHTML = options.join('');
-    const preferred = (saved && (saved === 'rules' || models.some((m) => m.name === saved)) && saved)
+    const savedOk = saved && (saved === 'rules'
+      || (AGS.features.cloudConsent.isCloudModel(saved) && AGS.domain.cloudmodels.connected(saved))
+      || models.some((m) => m.name === saved));
+    const preferred = (savedOk && saved)
       || (models.find((m) => m.name === PREFERRED_MODEL) || models[0] || {}).name
       || 'rules';
     select.value = preferred;
@@ -478,6 +486,11 @@
     if (catalog.error) setCopilotStatus(catalog.error, 'err');
     else if (!models.length) setCopilotStatus('no tool-capable local models', 'err');
     else setCopilotStatus(`${models.length} local tool model${models.length === 1 ? '' : 's'}`, 'ok');
+    const savedCloud = AGS.domain.cloudmodels.parseCloudModel(preferred);
+    if (savedCloud) {
+      const crow = AGS.domain.cloudmodels.row(savedCloud.provider);
+      setCopilotStatus(`${(crow && crow.label) || savedCloud.provider} · ${AGS.domain.cloudkeys.calls(savedCloud.provider)} call${AGS.domain.cloudkeys.calls(savedCloud.provider) === 1 ? '' : 's'} this browser (billed by the provider)`, 'ok');
+    }
     updateCopilotMode();
   }
 
@@ -516,9 +529,25 @@
     });
     const select = document.getElementById('copilot-model');
     select.addEventListener('change', () => {
+      /* The manage row is an affordance, not a model: open the gate dialog and
+         put the selection back where it was. */
+      if (select.value === 'cloud-manage') {
+        AGS.features.cloudConsent.openManager(() => refreshCopilotModels());
+        select.value = copilotModelName || 'rules';
+        updateCopilotMode();
+        return;
+      }
       updateCopilotMode();
-      const status = copilotModelName === 'rules' ? 'offline rules planner' : `using ${copilotModelName}`;
-      setCopilotStatus(status, copilotModelName === 'rules' ? '' : 'ok');
+      let status = copilotModelName === 'rules' ? 'offline rules planner' : `using ${copilotModelName}`;
+      let kind = copilotModelName === 'rules' ? '' : 'ok';
+      const cloudName = AGS.domain.cloudmodels.parseCloudModel(copilotModelName);
+      if (cloudName) {
+        const crow = AGS.domain.cloudmodels.row(cloudName.provider);
+        const n = AGS.domain.cloudkeys.calls(cloudName.provider);
+        status = `cloud · ${(crow && crow.label) || cloudName.provider} · ${n} call${n === 1 ? '' : 's'} this browser (billed by the provider)`;
+        kind = 'ok';
+      }
+      setCopilotStatus(status, kind);
     });
     updateCopilotUndo();
     planner.loadCopilotTranscript();

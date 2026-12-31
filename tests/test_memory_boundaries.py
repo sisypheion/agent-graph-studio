@@ -375,10 +375,18 @@ class MemoryBoundaryTest(unittest.TestCase):
         )
         self.assertEqual(len(blocks), 7)
         for block in blocks:
-            self.assertIn("self.memory_loopback_ok()", block)
             self.assertIsNone(endpoint.search(block))
             self.assertNotIn("cloudflare", block.lower())
             self.assertNotIn("workers.dev", block.lower())
+        # Every API route carries one shared loopback gate: method-level for
+        # POST/PUT/DELETE, prefix-level in do_GET. The memory routes above are
+        # a subset; the per-route gate they used to pin is gone on purpose.
+        self.assertIn("def loopback_gate(self):", source)
+        self.assertIn(
+            "path.startswith(_API_GET_PREFIXES) and not self.loopback_gate()", source
+        )
+        self.assertEqual(len(re.findall(r"if not self\.loopback_gate\(\):", source)), 3)
+        self.assertNotIn("memory_loopback_ok", source)
         self.assertIn('parser.add_argument("--host", default="127.0.0.1")', source)
 
 

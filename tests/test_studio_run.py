@@ -11,6 +11,7 @@ from unittest import mock
 
 import serve
 from server.executor import GraphExecutor, GraphRun
+from server import executor
 from server.studio_run import RunStore, build_executor, prepare_graph
 
 
@@ -551,6 +552,9 @@ class GroundingTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as handle:
             handle.write("GOALMARKER-7391 financial independence by 45\n")
             path = handle.name
+        saved_root = executor._WORKSPACE_ROOT
+        executor._WORKSPACE_ROOT = Path(path).parent.resolve()
+        self.addCleanup(setattr, executor, "_WORKSPACE_ROOT", saved_root)
         capture = {}
 
         class CaptureChat(StubModel):

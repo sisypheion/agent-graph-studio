@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server.executor import (
@@ -9,6 +10,7 @@ from server.executor import (
     HttpRequestTool,
     OllamaClient,
 )
+from server import executor
 
 
 def vertical_slice_graph():
@@ -132,6 +134,111 @@ class RecordingChatModel(StubModel):
         return {"message": {"role": "assistant", "content": f"answer {len(self.calls)}"}}
 
 
+class AttachmentPathPolicyTest(unittest.TestCase):
+    """Attachment paths (read and write) must resolve inside the workspace."""
+
+    def setUp(self):
+        import tempfile
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        self._saved_workspace_root = executor._WORKSPACE_ROOT
+        executor._WORKSPACE_ROOT = self.root
+        self.addCleanup(setattr, executor, "_WORKSPACE_ROOT", self._saved_workspace_root)
+
+    def node(self, files):
+        return {
+            "id": "note-taker",
+            "type": "llm",
+            "config": {"title": "Note Taker", "files": files},
+        }
+
+    def test_relative_path_inside_workspace_writes(self):
+        target = "data/agents/demo/notes.md"
+        written, refused = executor._write_output_files(
+            self.node([{"path": target, "purpose": "write"}]), "body"
+        )
+        self.assertEqual(written, [target])
+        self.assertEqual(refused, [])
+        self.assertIn("Note Taker", (self.root / target).read_text(encoding="utf-8"))
+
+    def test_parent_escape_is_refused_and_reported(self):
+        written, refused = executor._write_output_files(
+            self.node([{"path": "../escape.md", "purpose": "write"}]), "body"
+        )
+        self.assertEqual(written, [])
+        self.assertEqual(refused, ["../escape.md: outside the workspace"])
+        self.assertFalse((self.root.parent / "escape.md").exists())
+
+    def test_absolute_and_home_paths_are_refused(self):
+        for raw in ("/etc/hostname", "~/escape.md"):
+            with self.subTest(path=raw):
+                written, refused = executor._write_output_files(
+                    self.node([{"path": raw, "purpose": "write"}]), "body"
+                )
+                self.assertEqual(written, [])
+                self.assertEqual(len(refused), 1)
+                self.assertIn("outside the workspace", refused[0])
+
+    def test_refusal_surfaces_in_run_output(self):
+        graph = {
+            "name": "write-refusal",
+            "schema": [
+                {"key": "messages", "type": "messages", "reducer": "add_messages"},
+            ],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "researcher",
+                    "type": "llm",
+                    "config": {
+                        "title": "Portfolio Researcher",
+                        "model": "local-test",
+                        "system": "Research system.",
+                        "writes": ["messages"],
+                        "files": [{"path": "../escape.md", "name": "notes", "purpose": "write"}],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "researcher", "kind": "flow"},
+                {"from": "researcher", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = RecordingChatModel(contents=("note body",))
+        run = GraphExecutor(graph, model).run("go")
+        self.assertEqual(run.status, "completed")
+        researcher = next(
+            e for e in run.events
+            if e["node_id"] == "researcher" and e.get("status") == "done"
+        )
+        self.assertNotIn("written_files", researcher["output"])
+        self.assertEqual(
+            researcher["output"]["write_refused"],
+            ["../escape.md: outside the workspace"],
+        )
+
+    def test_grounding_read_outside_workspace_warns_and_skips(self):
+        outside = str(self.root.parent / "briefs.md")
+        blocks, refs, warns = executor._grounding_blocks(
+            self.node([{"path": outside, "name": "brief", "purpose": "read"}])
+        )
+        self.assertEqual(blocks, [])
+        self.assertEqual(refs, {})
+        self.assertEqual(len(warns), 1)
+        self.assertIn("outside the workspace", warns[0])
+
+    def test_grounding_read_inside_workspace_reads(self):
+        brief = self.root / "data" / "brief.md"
+        brief.parent.mkdir(parents=True, exist_ok=True)
+        brief.write_text("brief body", encoding="utf-8")
+        blocks, refs, warns = executor._grounding_blocks(
+            self.node([{"path": str(brief), "name": "brief", "purpose": "read"}])
+        )
+        self.assertIn("brief body", blocks[0])
+        self.assertEqual(warns, [])
 class ExecutorTest(unittest.TestCase):
     def test_real_http_adapters_and_human_approval(self):
         chat_requests = []
@@ -724,6 +831,11 @@ class ExecutorAgentModeTest(unittest.TestCase):
             ],
         }
         with tempfile.TemporaryDirectory() as tmp:
+            self._saved_workspace_root = executor._WORKSPACE_ROOT
+            executor._WORKSPACE_ROOT = Path(tmp).resolve()
+            self.addCleanup(
+                setattr, executor, "_WORKSPACE_ROOT", self._saved_workspace_root
+            )
             path = os.path.join(tmp, "agents", "notes.md")
             graph["nodes"][1]["config"]["files"] = [
                 {"path": path, "name": "notes", "purpose": "write"}
