@@ -516,5 +516,229 @@ class ExecutorTest(unittest.TestCase):
             GraphExecutor(graph, StubModel())
 
 
+class RecordingChatModel(StubModel):
+    """StubModel subclass recording every chat call for prompt assertions."""
+
+    def __init__(self, contents=("answer 1", "answer 2")):
+        super().__init__()
+        self.calls = []
+        self.contents = list(contents)
+
+    def chat(self, model, messages, **kwargs):
+        self.calls.append([dict(message) for message in messages])
+        if len(self.calls) > len(self.contents):
+            raise AssertionError("unplanned model call")
+        return {"message": {"role": "assistant", "content": self.contents[len(self.calls) - 1]}}
+
+
+class ToolCallingModel:
+    """Chat model: one tool call, then final prose carrying the tool's data."""
+
+    def __init__(self, tool_name="probe"):
+        self.calls = []
+        self.tool_name = tool_name
+
+    def chat(self, model, messages, tools=None, **kwargs):
+        self.calls.append([dict(message) for message in messages])
+        if len(self.calls) == 1:
+            return {
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"function": {"name": self.tool_name, "arguments": {"q": "weights"}}}
+                    ],
+                }
+            }
+        return {"message": {"role": "assistant", "content": "Portfolio drift is 3.2pp against targets."}}
+
+
+class FakeTool:
+    description = "probe"
+    schema = {"type": "object", "properties": {"q": {"type": "string"}}}
+
+    def __call__(self, arguments):
+        return {"drift": "3.2pp"}
+
+
+class ExecutorAgentModeTest(unittest.TestCase):
+    def test_context_keys_replace_the_shared_thread(self):
+        graph = {
+            "name": "context-keys",
+            "schema": [
+                {"key": "messages", "type": "messages", "reducer": "add_messages"},
+                {"key": "quant", "type": "str"},
+            ],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "quantiser",
+                    "type": "llm",
+                    "config": {
+                        "title": "Quant",
+                        "model": "local-test",
+                        "system": "Quant system.",
+                        "writes": ["quant"],
+                    },
+                },
+                {
+                    "id": "director",
+                    "type": "llm",
+                    "config": {
+                        "title": "Director",
+                        "model": "local-test",
+                        "system": "Director system.",
+                        "contextKeys": ["quant"],
+                        "writes": ["messages"],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "quantiser", "kind": "flow"},
+                {"from": "quantiser", "to": "director", "kind": "flow"},
+                {"from": "director", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = RecordingChatModel()
+        run = GraphExecutor(graph, model).run("Check the drift")
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(run.result["messages"][-1]["content"], "answer 2")
+        # The director's prompt carries the labeled block, not the raw thread.
+        self.assertEqual([m["role"] for m in model.calls[1]], ["system", "user"])
+        user = model.calls[1][-1]
+        self.assertIn("=== quant ===", user["content"])
+        self.assertIn("answer 1", user["content"])
+        self.assertNotIn("Check the drift", user["content"])
+        # The quantiser's prompt is the ordinary thread (system + user input).
+        self.assertEqual([m["role"] for m in model.calls[0]], ["system", "user"])
+        self.assertEqual(model.calls[0][-1]["content"], "Check the drift")
+
+    def test_llm_node_with_declared_tools_runs_the_tool_loop(self):
+        graph = {
+            "name": "llm-with-tools",
+            "schema": [
+                {"key": "messages", "type": "messages", "reducer": "add_messages"},
+                {"key": "report", "type": "str"},
+            ],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "researcher",
+                    "type": "llm",
+                    "config": {
+                        "title": "Researcher",
+                        "model": "local-test",
+                        "system": "Research system.",
+                        "tools": ["probe"],
+                        "maxIterations": 3,
+                        "writes": ["report"],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "researcher", "kind": "flow"},
+                {"from": "researcher", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = ToolCallingModel()
+        run = GraphExecutor(graph, model, {"probe": FakeTool()}).run("Read the drift")
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(run.result["report"], "Portfolio drift is 3.2pp against targets.")
+        self.assertEqual(len(model.calls), 2, "loop: tool call, then final content")
+        tool_turns = [m for m in model.calls[1] if m.get("role") == "tool"]
+        self.assertTrue(
+            tool_turns and "3.2pp" in tool_turns[0]["content"],
+            "the tool result must reach the follow-up call",
+        )
+        # Tool chatter stays out of the shared thread: report is the only write.
+        shared = [m.get("content") for m in run.state["messages"] if isinstance(m, dict)]
+        self.assertEqual(shared, ["Read the drift"])
+
+    def test_declared_missing_tool_answers_unavailable_instead_of_failing(self):
+        graph = {
+            "name": "llm-ghost-tool",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "researcher",
+                    "type": "llm",
+                    "config": {
+                        "title": "Researcher",
+                        "model": "local-test",
+                        "system": "Research system.",
+                        "tools": ["probe", "ghost"],
+                        "maxIterations": 3,
+                        "writes": ["messages"],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "researcher", "kind": "flow"},
+                {"from": "researcher", "to": "end", "kind": "flow"},
+            ],
+        }
+        model = ToolCallingModel(tool_name="ghost")
+        run = GraphExecutor(graph, model, {"probe": FakeTool()}).run("Read the drift")
+        self.assertEqual(run.status, "completed")
+        self.assertEqual(run.result["messages"][-1]["content"], "Portfolio drift is 3.2pp against targets.")
+        tool_turns = [m for m in model.calls[1] if m.get("role") == "tool"]
+        self.assertTrue(
+            tool_turns and "unavailable in this runtime" in tool_turns[0]["content"],
+            "the unavailable tool must answer, not abort the run",
+        )
+
+    def test_write_purpose_attachment_appends_stamped_content(self):
+        import os
+        import tempfile
+
+        graph = {
+            "name": "writes-file",
+            "schema": [{"key": "messages", "type": "messages", "reducer": "add_messages"}],
+            "nodes": [
+                {"id": "start", "type": "start", "config": {"title": "Start", "writes": []}},
+                {
+                    "id": "researcher",
+                    "type": "llm",
+                    "config": {
+                        "title": "Portfolio Researcher",
+                        "model": "local-test",
+                        "system": "Research system.",
+                        "writes": ["messages"],
+                        "files": [],
+                    },
+                },
+                {"id": "end", "type": "end", "config": {"title": "End", "writes": []}},
+            ],
+            "edges": [
+                {"from": "start", "to": "researcher", "kind": "flow"},
+                {"from": "researcher", "to": "end", "kind": "flow"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agents", "notes.md")
+            graph["nodes"][1]["config"]["files"] = [
+                {"path": path, "name": "notes", "purpose": "write"}
+            ]
+            model = RecordingChatModel(contents=("note body",))
+            run = GraphExecutor(graph, model).run("go")
+            self.assertEqual(run.status, "completed")
+            self.assertEqual(run.result["messages"][-1]["content"], "note body")
+            researcher = next(
+                e for e in run.events
+                if e["node_id"] == "researcher" and e.get("status") == "done"
+            )
+            self.assertEqual(researcher["output"]["written_files"], [path])
+            self.assertEqual(researcher["output"]["content"], "note body")
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertIn("## ", text)
+            self.assertIn("Portfolio Researcher", text)
+            self.assertIn("note body", text)
+
+
 if __name__ == "__main__":
     unittest.main()

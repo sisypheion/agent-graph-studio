@@ -214,11 +214,11 @@
         parts.push(chips('actions', 'Allowed actions', ACTIONS));
         break;
       case 'recall':
-        parts.push(fieldWrap('Key slots', `<input type="text" data-list="keys" value="${esc((c.keys || []).join(', '))}" placeholder="health.allergies, health.medications">`));
-        parts.push(fieldWrap('Keywords', `<input type="text" data-list="keywords" value="${esc((c.keywords || []).join(', '))}" placeholder="allergy, medication">`));
+        parts.push(fieldWrap('Key slots', `<input type="text" data-list="keys" value="${esc((c.keys || []).join(', '))}" placeholder="health.allergies, income.gross">`));
+        parts.push(fieldWrap('Keywords', `<input type="text" data-list="keywords" value="${esc((c.keywords || []).join(', '))}" placeholder="allergy, medication, income, expense">`));
         break;
       case 'gap':
-        parts.push(fieldWrap('Fields (JSON or comma list)', `<textarea data-gap-fields rows="5" placeholder='[{"field":"red_flags","text":"Any red flags?","why":"urgent safety"}]'>${esc(JSON.stringify(c.fields || []))}</textarea>
+        parts.push(fieldWrap('Fields (JSON or comma list)', `<textarea data-gap-fields rows="5" placeholder='[{"field":"red_flags","text":"Any red flags?"},{"field":"annual_salary","text":"What is your gross annual income (before tax)?","why":"grounds income-based projections","durable":true,"kind":"income","key":"income.gross"}]'>${esc(JSON.stringify(c.fields || []))}</textarea>
         <span class="field-hint">Each entry needs field and text; durable answers may set kind and key.</span>`));
         parts.push(fieldWrap('Critical fields', `<input type="text" data-list="criticalFields" value="${esc((c.criticalFields || []).join(', '))}" placeholder="red_flags">`));
         parts.push(num('Max questions', 'Max questions', 1));

@@ -1,6 +1,7 @@
 import copy
 import http.client
 import json
+import re
 import stat
 import tempfile
 import threading
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import serve
 from server.executor import GraphExecutor, GraphRun
-from server.memory_vault import MemoryVault, VaultError
+from server.memory_vault import KINDS, MemoryVault, VaultError
 
 
 class StubModel:
@@ -158,6 +159,30 @@ class MemoryVaultTest(unittest.TestCase):
             self.assertEqual(
                 [item["id"] for item in vault.list_items()["items"]], [note["id"]]
             )
+
+    def test_curated_kinds_match_ui_and_unknown_kinds_are_soft_accepted(self):
+        source = (Path(__file__).resolve().parent.parent / "src/features/memory.js").read_text()
+        match = re.search(r"const KIND_GROUPS = \{(.*?)\};", source, flags=re.S)
+        self.assertIsNotNone(match, "memory.js carries the KIND_GROUPS registry")
+        groups = re.findall(r"\[([^\]]+)\]", match.group(1))
+        ui_kinds = frozenset(k.strip().strip("'") for group in groups for k in group.split(","))
+        self.assertEqual(ui_kinds, KINDS)
+        for kind in ("income", "expense", "asset", "liability", "goal"):
+            self.assertIn(kind, KINDS)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = MemoryVault(Path(tmp) / "vault.json")
+            added = vault.add({"kind": "income", "key": "income.gross", "value": "gross pay for the year"})
+            self.assertEqual(added["item"]["kind"], "income")
+            self.assertIsNone(added["replaced_id"])
+            custom = vault.add({"kind": "Career ", "key": "career.certificate", "value": "AWS SA Pro"})
+            self.assertEqual(custom["item"]["kind"], "career")
+            missing = vault.add({"key": "notes.taste", "value": "prefers prose"})
+            self.assertEqual(missing["item"]["kind"], "note")
+            replaced = vault.add({"kind": "income", "key": "income.gross", "value": "updated gross pay estimate"})
+            self.assertEqual(replaced["replaced_id"], added["item"]["id"])
+            recalled = vault.list_items()["items"]
+            self.assertEqual(len([it for it in recalled if it["kind"] == "income"]), 1)
 
     def test_malformed_wrong_version_and_import_confirmation(self):
         with tempfile.TemporaryDirectory() as tmp:

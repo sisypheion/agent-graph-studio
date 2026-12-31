@@ -327,7 +327,7 @@
   }
 
   function switchConsoleTab(tab) {
-    const next = tab === 'chat' || tab === 'runs' || tab === 'reports' || tab === 'documents'
+    const next = tab === 'chat' || tab === 'runs' || tab === 'reports' || tab === 'documents' || tab === 'trails'
       ? tab : 'log';
     state.consoleTab = next; if (AGS.ui.chatNav) AGS.ui.chatNav.sync(next);
     const logBody = dom.consoleBodyEl;
@@ -339,10 +339,12 @@
     if (runsBody) runsBody.hidden = next !== 'runs';
     if (dom.documentsBodyEl) dom.documentsBodyEl.hidden = next !== 'documents';
     if (dom.reportsBodyEl) dom.reportsBodyEl.hidden = next !== 'reports';
+    if (dom.trailsBodyEl) dom.trailsBodyEl.hidden = next !== 'trails';
     if (next === 'chat') renderChat();
     if (next === 'documents') AGS.ui.documents.render();
     if (next === 'runs') renderRuns();
     if (next === 'reports') reports.render();
+    if (next === 'trails') AGS.features.trails.showConsoleTrails();
   }
 
   function bind() {

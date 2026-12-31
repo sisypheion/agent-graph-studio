@@ -40,6 +40,7 @@ const departmentsFeat = AGS.features.departments;
 const templatesFeat = AGS.features.templates;
 const libraryFeat = AGS.features.library;
 const trailsFeat = AGS.features.trails;
+const monitorFeat = AGS.features.monitor;
 const memoryFeat = AGS.features.memory;
 const copilotTools = AGS.features.copilot.tools;
 const copilotRules = AGS.features.copilot.rules;
@@ -264,11 +265,13 @@ function applyGraph(graph, doFit = true, options = {}) {
    ============================================================ */
 async function init() {
   AGS.ui.buildGuard.bind();
+  AGS.ui.tips.bind(); // palette data-tip singleton (bind-only; no DOM at load)
   documents.bind();
   ask.bind();
   resourcesFeat.bind();
   servedGraphFeat.bind();
   renderPalette();
+  AGS.ui.palette.bindTabs();
   resourcesFeat.loadOutputTemplates();
   resourcesFeat.loadAgentComponents();
   resourcesFeat.loadDesignComponents();
@@ -280,6 +283,7 @@ async function init() {
   departmentsFeat.applyGraph = applyGraph;
   departmentsFeat.bind();
   AGS.ui.chrome.bind();
+  AGS.ui.palette.bindDrawer(); // after chrome.bind so modal layers sit below the drawer (Esc closes them first)
   const catalog = await refreshLocalModels();
   const saved = loadSaved();
   const graph = (saved && normalizeGraph(saved)) || seedGraph();
@@ -304,7 +308,28 @@ async function init() {
   else if (catalog.hosted && !localModels().length) log('Model catalog: hosted preview uses browser mock models; run serve.py locally to load installed models.', 'info');
   else if (!localModels().length) log('Model catalog: no installed local model declares chat; node model lists are empty.', 'warn');
   else log(`Model catalog: ${localModels().length} installed local model${localModels().length === 1 ? '' : 's'}${catalog.cached ? ' (cached from the last served session)' : ''}.`, 'ok');
-  switchConsoleTab('log');
+  /* Deep link: /?tab=production&graph=<g>&run=<stamp-or-run-id> lands directly on
+     the run view. Otherwise the boot-time attention probe refreshes the tab
+     badge if a run escalated since the last visit — one request, no polling
+     afterwards (announceAttention runs inside the fetch; a missing route
+     degrades at first view instead of nagging at boot). */
+  if (monitorFeat && typeof location !== 'undefined'
+    && (location.protocol === 'http:' || location.protocol === 'https:')) {
+    monitorFeat.fetchMonitor().catch(() => { /* degrade happens at first view */ });
+  }
+  const deepLink = monitorFeat ? monitorFeat.parseDeepLink() : null;
+  /* Plain ?tab=production (or the legacy tab=trails) opens the Production panel
+     (graphs level via switchConsoleTab's showConsoleTrails); a graph/run deep
+     link then lands on its specific view on top of that boot render. */
+  const wantsTrails = monitorFeat && typeof URLSearchParams !== 'undefined'
+    && ['production', 'trails'].includes(new URLSearchParams(location.search).get('tab'));
+  if (wantsTrails) {
+    openConsole();
+    switchConsoleTab('trails');
+    if (deepLink) monitorFeat.enterDeep(deepLink);
+  } else {
+    switchConsoleTab('log');
+  }
   applyView();
   updateEmpty();
   log('Agent Graph Studio ready: local studio, nothing leaves this machine.', 'head');

@@ -11,14 +11,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'; frame-src 'none'">
 <meta name="color-scheme" content="dark">
 <title>Agent Graph Studio — LangGraph builder</title>
-<link rel="stylesheet" href="styles/tokens.css?v=12">
-<link rel="stylesheet" href="styles/base.css?v=12">
-<link rel="stylesheet" href="styles/topbar.css?v=15">
-<link rel="stylesheet" href="styles/palette.css?v=14">
+<link rel="stylesheet" href="styles/tokens.css?v=13">
+<link rel="stylesheet" href="styles/base.css?v=14">
+<link rel="stylesheet" href="styles/topbar.css?v=17">
+<link rel="stylesheet" href="styles/palette.css?v=16">
 <link rel="stylesheet" href="styles/canvas.css?v=12">
-<link rel="stylesheet" href="styles/console.css?v=17">
+<link rel="stylesheet" href="styles/console.css?v=18">
 <link rel="stylesheet" href="styles/inspector.css?v=13">
-<link rel="stylesheet" href="styles/modals.css?v=15">
+<link rel="stylesheet" href="styles/modals.css?v=16">
 <link rel="stylesheet" href="styles/copilot.css?v=12">
 <link rel="stylesheet" href="styles/library.css?v=13">
 </head>
@@ -36,77 +36,88 @@
     </div>
     <div class="brand-text">
       <strong>Agent Graph Studio</strong>
-      <span>LangGraph builder &middot; local studio</span>
     </div>
   </div>
 
   <div class="project">
-    <div class="graph-field" title="Click to rename this graph">
+    <div class="graph-field" data-tip="Graph name — click to rename">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 5.5l4 4"/></svg>
       <input id="graph-name" class="graph-name" value="support-triage" spellcheck="false" aria-label="Graph name">
     </div>
+    <span class="chip" id="rename-chip" hidden>Renamed ✓</span>
+    <span class="dot" id="graph-dirtydot"></span>
     <span class="badge" id="graph-stats">0 nodes</span>
   </div>
 
   <div class="actions" role="toolbar" aria-label="Graph tools">
     <div class="action-cluster nav-cluster" role="group" aria-label="Workspace">
-      <button class="icon-btn wide" id="btn-library" title="Saved agents — open, save current, delete" aria-label="Saved agents library">
+      <button class="icon-btn wide" id="btn-state" data-tip="State schema" aria-label="State schema">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
+        <span>State</span>
+      </button>
+      <button class="icon-btn wide" id="btn-library" data-tip="Saved graphs — open, save current, delete" aria-label="Saved agents library">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="5" rx="1.2"/><path d="M5.5 9v9.5a1.5 1.5 0 001.5 1.5h10a1.5 1.5 0 001.5-1.5V9"/><path d="M10 13.5h4"/></svg>
         <span>Library</span>
       </button>
-      <button class="icon-btn wide" id="btn-trails" title="Run trails — read-only look at research run evidence (serve.py only)" aria-label="Run trails">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="18.5" r="1.8"/><circle cx="11" cy="12.7" r="1.8"/><circle cx="16.5" cy="6.9" r="1.8"/><path d="M7 17l3-3.1 4.5-5.8" opacity="0.55"/></svg>
-        <span>Trails</span>
-      </button>
-      <button class="icon-btn wide" id="btn-departments" title="Agent departments — the agent library grouped by department" aria-label="Agent departments">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="4.5" rx="1.1"/><rect x="3.5" y="16" width="6" height="4.5" rx="1.1"/><rect x="14.5" y="16" width="6" height="4.5" rx="1.1"/><path d="M12 8v4M6.5 16v-2.5h11V16"/></svg>
-        <span>Departments</span>
-      </button>
-      <button class="icon-btn wide" id="btn-memory" title="Local memory — user-managed facts stored only on this machine" aria-label="Local memory">
+      <button class="icon-btn wide" id="btn-memory" data-tip="Edit the local memory vault" aria-label="Local memory">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c-2.3 0-3.7 1.6-3.7 3.5-1.8.3-3 1.8-3 3.7 0 1.8 1.2 3.3 3 3.6 0 2 1.4 3.6 3.7 3.6 2.2 0 3.8-1.5 3.8-3.8V7.6c0-1.8-1.5-3.1-3.8-3.1z"/><path d="M12 5v13.4"/></svg>
         <span>Memory</span>
       </button>
     </div>
     <span class="actions-sep" aria-hidden="true"></span>
     <div class="action-cluster file-cluster" role="group" aria-label="Templates and files">
-      <button class="icon-btn wide" id="btn-templates" title="Start from a template" aria-label="Templates">
+      <button class="icon-btn wide" id="btn-templates" data-tip="Start from a template" aria-label="Templates">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
         <span>Templates</span>
       </button>
-      <button class="icon-btn wide" id="btn-import" title="Upload graph JSON (open a local file)" aria-label="Upload graph JSON">
+      <button class="icon-btn wide" id="btn-import" data-tip="Open a graph JSON" aria-label="Upload graph JSON">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/>
 <path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
         <span>Import</span>
       </button>
-      <button class="icon-btn wide" id="btn-export" title="Download JSON / Python / run instructions" aria-label="Download JSON, a Python skeleton, or run instructions">
+      <button class="icon-btn wide" id="btn-export" data-tip="Download — JSON / Python / run instructions (⌘S)" aria-label="Download JSON, a Python skeleton, or run instructions">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
         <span>Download</span>
       </button>
-      <button class="icon-btn wide" id="btn-save-back" title="Write changes back to the served finance graph" aria-label="Save back to served finance graph" hidden>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><path d="M8 20v-6h8v6"/></svg>
-        <span>Save back</span>
-      </button>
+    </div>
+    <div class="kebab-wrap">
+      <button class="icon-btn" id="btn-kebab" data-tip="More bar actions" aria-label="More bar actions" aria-haspopup="menu" aria-expanded="false">⋯</button>
+      <div class="kebab-menu" id="kebab-menu" role="menu" aria-label="More bar actions" hidden>
+        <div class="kebab-stats" id="kebab-stats"></div>
+        <button class="kebab-row" id="kr-state" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
+          <span>State schema</span>
+        </button>
+        <button class="kebab-row" id="kr-memory" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c-2.3 0-3.7 1.6-3.7 3.5-1.8.3-3 1.8-3 3.7 0 1.8 1.2 3.3 3 3.6 0 2 1.4 3.6 3.7 3.6 2.2 0 3.8-1.5 3.8-3.8V7.6c0-1.8-1.5-3.1-3.8-3.1z"/><path d="M12 5v13.4"/></svg>
+          <span>Memory vault</span>
+        </button>
+        <button class="kebab-row" id="kr-templates" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+          <span>Start from a template</span>
+        </button>
+        <button class="kebab-row" id="kr-import" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/><path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
+          <span>Open a graph JSON…</span>
+        </button>
+        <button class="kebab-row" id="kr-export" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4.5 17.5v1.5a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-1.5"/></svg>
+          <span>Download JSON / Python…</span>
+        </button>
+        <button class="kebab-row" id="kr-validate" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>
+          <span>Validate graph</span>
+        </button>
+      </div>
     </div>
     <span class="actions-sep" aria-hidden="true"></span>
     <div class="action-cluster tools-cluster" role="group" aria-label="Graph tools and run">
-      <button class="icon-btn wide" id="btn-state" title="State schema" aria-label="State schema">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.2" rx="7" ry="2.7"/><path d="M5 6.2v11.6c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.2"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/></svg>
-        <span>State</span>
-      </button>
-      <button class="icon-btn wide" id="btn-tidy" title="Arrange nodes left to right by flow" aria-label="Tidy layout: arrange nodes left to right by flow">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M10 17.5h4"/></svg>
-        <span>Tidy</span>
-      </button>
-      <button class="icon-btn wide" id="btn-undo-layout" title="Undo last tidy (Ctrl/Cmd+Z)" aria-label="Undo last tidy" hidden>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
-        <span>Undo layout</span>
-      </button>
-      <button class="btn ghost" id="btn-validate" title="Check the graph">Validate</button>
-      <button class="btn ghost" id="btn-copilot" title="Ask the graph copilot (proposes tool calls before applying)">
+      <button class="btn ghost" id="btn-validate" data-tip="Check the graph">Validate</button>
+      <button class="btn ghost" id="btn-copilot" data-tip="Ask the copilot for graph changes (⌘K)">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.5 4.2 4.2 1.5-4.2 1.5L12 15l-1.5-4.3L6.3 9.2l4.2-1.5z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
         <span>Copilot</span>
       </button>
-      <button class="btn primary" id="btn-run" title="Run the graph (real local models when served; mock from file://)">
+      <button class="btn primary" id="btn-run" data-tip="Run the graph (real local models when served)">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5z"></path></svg>
         <span>Run</span>
       </button>
@@ -116,10 +127,14 @@
 </header>
 
 <main class="layout">
-  <aside class="palette">
+    <aside class="palette" id="palette">
     <div class="panel-head">
-      <span>Nodes</span>
-      <span class="hint">drag &rarr; canvas</span>
+      <span>Palette</span>
+      <span class="hint">drag or tap &rarr; canvas</span>
+    </div>
+    <div class="pal-tabs">
+      <button class="pal-tab active" id="pal-tab-add">Add</button>
+      <button class="pal-tab" id="pal-tab-yours">Yours</button>
     </div>
     <div class="palette-list" id="palette-list"></div>
     <div class="palette-foot">
@@ -132,6 +147,7 @@
       <button class="btn tiny ghost" id="btn-reset">Reset demo</button>
     </div>
   </aside>
+  <div id="palette-scrim" hidden></div>
 
   <section class="stage">
     <div class="stale-banner" id="stale-build-banner" hidden>
@@ -162,6 +178,12 @@
         <button class="icon-btn" id="zoom-in" title="Zoom in">+</button>
         <span class="toolbar-sep"></span>
         <button class="icon-btn wide" id="zoom-fit" title="Fit graph">Fit</button>
+        <span class="toolbar-sep"></span>
+        <button class="icon-btn wide" id="canvas-tidy" data-tip="Tidy layout: arrange nodes left to right by flow" aria-label="Tidy layout: arrange nodes left to right by flow">Tidy</button>
+        <button class="icon-btn palette-toggle" id="btn-palette" data-tip="Open palette" aria-label="Open palette" aria-expanded="false" aria-controls="palette">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h16"></path></svg>
+        </button>
+        <span class="undo-chip" id="undo-tidy-chip" data-tip="Undo last tidy" hidden>⌘Z · undo last tidy</span>
       </div>
     </div>
 
@@ -176,6 +198,7 @@
             <button class="console-tab" data-ctab="documents">Documents</button>
             <button class="console-tab" data-ctab="runs">Runs</button>
             <button class="console-tab" data-ctab="reports">Reports</button>
+            <button class="console-tab" data-ctab="trails" title="Nightly cadence evidence. Session traces live in Runs.">Production</button>
           </div>
         </div>
         <div class="console-actions">
@@ -207,6 +230,7 @@
       <div class="documents-body" id="documents-body" hidden></div>
       <div class="runs-body" id="runs-body" hidden></div>
       <div class="runs-body" id="reports-body" hidden></div>
+      <div class="runs-body" id="trails-console-body" hidden></div>
       <div class="pause-bar" id="pause-bar" hidden>
         <div class="review-body" id="review-body" hidden></div>
         <div class="pause-row">
@@ -287,6 +311,7 @@
     <div class="modal-foot">
       <span class="muted small" id="modal-note"></span>
       <div class="modal-actions">
+        <button class="btn ghost" id="modal-save-back" hidden>Save back to finance</button>
         <button class="btn ghost" id="modal-copy">Copy</button>
         <button class="btn primary" id="modal-download">Download</button>
       </div>
@@ -309,6 +334,23 @@
   </div>
 </div>
 
+<div class="modal" id="open-modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Open a graph JSON">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Open a graph JSON</div>
+        <div class="modal-sub" id="open-modal-note">Parses the file before anything changes</div>
+      </div>
+      <button class="icon-btn" id="open-modal-close" title="Close">&times;</button>
+    </div>
+    <div class="open-choices">
+      <button class="btn primary" id="open-as-new">Open as a new graph</button>
+      <button class="btn danger" id="open-replace">Replace current</button>
+      <button class="btn ghost" id="open-cancel">Cancel</button>
+    </div>
+    <p class="modal-sub open-hint">Open as new replaces the canvas; the current graph keeps its autosave and any saved-agent snapshot. Replace current snapshots the existing graph into saved agents first.</p>
+  </div>
+</div>
 <div class="modal" id="library-modal" hidden>
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="Saved agents">
     <div class="modal-head">
@@ -318,28 +360,16 @@
       </div>
       <button class="icon-btn" id="library-close" title="Close">&times;</button>
     </div>
+    <div class="modal-tabs lib-tabs">
+      <button class="tab active" data-libtab="graphs">Graphs</button>
+      <button class="tab" data-libtab="departments">Departments</button>
+    </div>
     <div id="library-list"></div>
     <div class="modal-foot">
       <span class="muted small">Snapshots carry the graph, schema and breakpoints — not run outputs.</span>
       <div class="modal-actions">
         <button class="btn primary" id="library-save">Save current agent</button>
       </div>
-    </div>
-  </div>
-</div>
-
-<div class="modal" id="trails-modal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Run trails">
-    <div class="modal-head">
-      <div>
-        <div class="modal-title">Run trails</div>
-        <div class="modal-sub">Read-only research run evidence — cadence stamps, per-call traces, aborted records</div>
-      </div>
-      <button class="icon-btn" id="trails-close" title="Close">&times;</button>
-    </div>
-    <div id="trails-body"></div>
-    <div class="modal-foot">
-      <span class="muted small">Reads /agents/runs on serve.py (AGENTS_RUNS_DIR); nothing here writes.</span>
     </div>
   </div>
 </div>
@@ -355,14 +385,9 @@
     </div>
     <div class="memory-notice" id="memory-notice"></div>
     <form class="memory-form" id="memory-form">
-      <input type="text" id="memory-key" placeholder="Key, e.g. health.allergies" aria-label="Memory key">
-      <select id="memory-kind" aria-label="Memory kind">
-        <option value="allergy">allergy</option>
-        <option value="medication">medication</option>
-        <option value="condition">condition</option>
-        <option value="preference">preference</option>
-        <option value="note" selected>note</option>
-      </select>
+      <input type="text" id="memory-key" placeholder="Key, e.g. health.allergies or income.gross" aria-label="Memory key">
+      <input type="text" id="memory-kind" list="memory-kind-options" placeholder="Kind, e.g. note" aria-label="Memory kind" autocomplete="off">
+      <datalist id="memory-kind-options"></datalist>
       <input type="text" id="memory-value" placeholder="Value to remember" aria-label="Memory value">
       <button class="btn primary sm" id="memory-add" type="submit">Add item</button>
       <button class="btn ghost sm" id="memory-cancel-edit" type="button" hidden>Cancel</button>
@@ -380,29 +405,14 @@
   </div>
 </div>
 
-<div class="modal" id="departments-modal" hidden>
-  <div class="modal-card departments-card" role="dialog" aria-modal="true" aria-label="Agent departments">
-    <div class="modal-head">
-      <div>
-        <div class="modal-title">Departments</div>
-        <div class="modal-sub">The agent library grouped by the department each definition declares</div>
-      </div>
-      <button class="icon-btn" id="departments-close" title="Close">&times;</button>
-    </div>
-    <div id="departments-body"></div>
-    <div class="modal-foot">
-      <span class="muted small">Reads /components/agents on serve.py (AGENTS_COMPONENTS_DIR); Add to canvas seeds a node in this graph.</span>
-    </div>
-  </div>
-</div>
-
 <div class="toast-wrap" id="toast-wrap"></div>
 
 <script src="src/core/util.js?v=2"></script>
 <script src="src/core/markdown.js?v=1"></script>
 <script src="src/core/http.js?v=3"></script>
 <script src="src/core/dom.js?v=6"></script>
-<script src="src/core/store.js?v=4"></script>
+<script src="src/core/store.js?v=5"></script>
+<script src="src/features/dirty.js?v=1"></script>
 <script src="src/domain/schema.js?v=3"></script>
 <script src="src/domain/vocabulary.js?v=4"></script>
 <script src="src/domain/models.js?v=3"></script>
@@ -421,17 +431,18 @@
 <script src="src/ui/canvas.js?v=6"></script>
 <script src="src/ui/render.js?v=2"></script>
 <script src="src/ui/view.js?v=2"></script>
-<script src="src/ui/inspector.js?v=6"></script>
+<script src="src/ui/inspector.js?v=7"></script>
 <script src="src/ui/drag.js?v=3"></script>
-<script src="src/ui/palette.js?v=4"></script>
-<script src="src/ui/console.js?v=8"></script>
+<script src="src/ui/tips.js?v=2"></script>
+<script src="src/ui/palette.js?v=6"></script>
+<script src="src/ui/console.js?v=9"></script>
 <script src="src/ui/chat-history.js?v=1"></script>
 <script src="src/ui/reports.js?v=1"></script>
 <script src="src/ui/documents.js?v=2"></script>
 <script src="src/ui/build-guard.js?v=1"></script>
 <script src="src/ui/chat-review.js?v=1"></script>
 <script src="src/ui/chat-queue.js?v=1"></script>
-<script src="src/ui/chat-nav.js?v=1"></script>
+<script src="src/ui/chat-nav.js?v=2"></script>
 <script src="src/ui/chat.js?v=13"></script>
 <script src="src/ui/review.js?v=3"></script>
 <script src="src/ui/ask.js?v=1"></script>
@@ -440,17 +451,19 @@
 <script src="src/ui/overlay.js?v=2"></script>
 <script src="src/ui/chrome.js?v=2"></script>
 <script src="src/features/served-graph.js?v=2"></script>
-<script src="src/features/resources.js?v=11"></script>
+<script src="src/features/resources.js?v=12"></script>
 <script src="src/features/departments.js?v=10"></script>
-<script src="src/features/templates.js?v=6"></script>
-<script src="src/features/memory.js?v=1"></script>
+<script src="src/features/templates.js?v=7"></script>
+<script src="src/features/memory.js?v=2"></script>
 <script src="src/features/library.js?v=5"></script>
-<script src="src/features/trails.js?v=3"></script>
+<script src="src/features/monitor.js?v=1"></script>
+<script src="src/features/runviews.js?v=1"></script>
+<script src="src/features/trails.js?v=4"></script>
 <script src="src/features/copilot/tools.js?v=2"></script>
 <script src="src/features/copilot/planner-rules.js?v=3"></script>
 <script src="src/features/copilot/prompt.js?v=3"></script>
 <script src="src/features/copilot/planner-model.js?v=2"></script>
 <script src="src/features/copilot/drawer.js?v=3"></script>
-<script src="src/main.js?v=12"></script>
+<script src="src/main.js?v=15"></script>
 </body>
 </html>

@@ -11,7 +11,8 @@
   "memory": { "backend": "memory", "threadId": "researcher-{{expertise:slug}}" },
   "files": [
     { "path": "data/agents/{{expertise:slug}}/notes.md", "purpose": "write" },
-    { "path": "data/agents/{{expertise:slug}}/briefs.md", "purpose": "write" }
+    { "path": "data/agents/{{expertise:slug}}/briefs.md", "purpose": "write" },
+    { "name": "Grounding file", "path": "$AGS_GROUNDING_FINANCE_FILE", "purpose": "read" }
   ],
   "steps": [
     {

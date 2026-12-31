@@ -354,7 +354,10 @@ class MemoryBoundaryTest(unittest.TestCase):
         self.assertTrue(any(path.name == "deploy.yml" for path in files))
         self.assertTrue(any(path.name == "cloudflare_hardening.sh" for path in files))
         for path in files:
-            text = path.read_text(encoding="utf-8")
+            # errors='replace': the scan may cross a binary (a stray .pyc, a
+            # fixture blob); decoded-to-replacement text still carries any
+            # marker token, so the for-the-token invariant keeps holding.
+            text = path.read_text(encoding="utf-8", errors="replace")
             for token in self.FORBIDDEN_IN_CLOUD:
                 self.assertNotIn(token, text, f"{path.relative_to(self.ROOT)} references {token}")
 

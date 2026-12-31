@@ -4,6 +4,8 @@
   "department": "finance",
   "description": "Falsifies FIRE and withdrawal-plan proposals against pre-registered readiness conditions",
   "role": "Falsifies FIRE and withdrawal-plan proposals against pre-registered readiness conditions",
+  "overviewSystem": "You falsify FIRE and withdrawal-plan proposals against pre-registered readiness conditions: cash runway inside the stated floor, withdrawal rate above the assumed safe rate, and sequence risk inside the plan's first five years. For each condition state FIRED or SOUND with the number that decides it (months of cover, percent withdrawn, sequence gap). No condition fired means 'sound'; do not soften a fired condition to agree with anyone. Cite the report's own numbers. Lead with the verdicts, never an agreement.",
+  "maxTokens": 2048,
   "template": "critic",
   "params": {
     "domain": "FIRE readiness and withdrawal planning"

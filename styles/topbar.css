@@ -1,4 +1,8 @@
 /* ---------- top bar ---------- */
+/* Redesign 2026-12-25 (plan: docs/plans/2026-12-25-topbar-redesign.md):
+   zones [brand mark | wordmark >=1500] [field + dirty dot] [badge]
+   [State Library Memory] [Templates Import Download] [kebab] [Validate Copilot Run].
+   Five-band ladder replaces the old 1500/980 pair. */
 .topbar {
   height: var(--topbar-h);
   display: flex;
@@ -21,16 +25,17 @@
   box-shadow: 0 6px 18px -6px rgba(124, 140, 255, 0.7);
 }
 .brand-mark svg { width: 20px; height: 20px; }
-.brand-text { display: flex; flex-direction: column; line-height: 1.25; }
+/* wordmark appears only at >=1500 by design (settled in review) */
+.brand-text { display: none; line-height: 1.25; }
 .brand-text strong { font-size: 13.5px; letter-spacing: -0.01em; }
-.brand-text span { font-size: 10.5px; color: var(--muted-2); }
+@media (min-width: 1500px) { .brand-text { display: flex; } }
 
 .project { display: flex; align-items: center; gap: 10px; flex: none; }
 .graph-field {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 222px;
+  width: 160px;
   padding: 0 8px 0 9px;
   background: var(--bg-2);
   border: 1px solid var(--border-2);
@@ -51,8 +56,36 @@
   font-size: 13px;
   font-weight: 600;
   padding: 6px 0;
+  text-overflow: ellipsis;
 }
 .graph-name:focus { outline: none; }
+
+/* dirty dot: edited since the last deliberate durable write; autosave is
+   intentionally NOT the tracked event (plan §3). Machine lives in features/dirty.js. */
+.graph-field { cursor: text; }
+
+/* rename feedback chip: brief green confirmation beside the field */
+.chip {
+  color: var(--ok, #34d399);
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(1px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  pointer-events: none;
+}
+.chip.show { opacity: 1; transform: none; }
+
+.dot {
+  display: none;
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.18);
+  flex: none;
+}
+.dot.on { display: block; }
+.dot.saved { background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.15); }
 
 .badge {
   font-size: 10px;
@@ -81,25 +114,137 @@
 .actions .btn.ghost { color: var(--muted); }
 .actions .btn.ghost:hover { color: var(--text); }
 .actions-sep { width: 1px; height: 22px; background: var(--border); margin: 0 1px; flex: none; }
-#btn-save-back { color: var(--accent-2); }
-#btn-save-back:hover { background: rgba(109, 124, 255, 0.16); color: var(--text); }
 
-@media (max-width: 1500px) {
-  /* labeled top-bar buttons collapse back to icons before the header overflows */
+/* pressed state while a panel/kebab is open (wiring lands in chrome.js) */
+.actions .icon-btn.wide.is-open,
+.actions .btn.ghost.is-open {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-2);
+}
+
+/* instant tooltips (critique F1): CSS-only, hover + keyboard focus */
+[data-tip] { position: relative; }
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0b0f17;
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  padding: 4px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 90;
+  pointer-events: none;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.65);
+}
+
+/* overflow kebab ("⋯") — visible from the k1 band down (<=799) */
+.kebab-wrap { position: relative; flex: none; }
+#btn-kebab {
+  width: 28px;
+  height: 28px;
+  display: none;
+  place-items: center;
+  padding: 0;
+  color: var(--muted);
+  background: var(--bg-2);
+  border: 1px solid var(--border-2);
+  border-radius: 7px;
+  font-size: 14px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+#btn-kebab:hover { color: var(--text); border-color: #46546d; }
+#btn-kebab.is-open { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-2); }
+.kebab-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 218px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--panel);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  box-shadow: 0 14px 40px -12px rgba(0, 0, 0, 0.65);
+  z-index: 95;
+}
+.kebab-menu[hidden] { display: none; }
+.kebab-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.kebab-row svg { flex: none; width: 14px; height: 14px; }
+.kebab-row:hover { background: var(--panel-3); color: var(--text); }
+.kebab-stats {
+  display: none;
+  padding: 7px 10px 6px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-2);
+}
+
+/* menu mirrors the bar's shedding: a row that duplicates a still-visible bar
+   button hides, so row counts follow the design (k1 4 rows, k2 +State+stats,
+   k3 +Download) */
+@media (min-width: 760px) { #kr-state { display: none; } }
+@media (min-width: 620px) { #kr-export { display: none; } }
+
+/* ---- five-band ladder ----
+   >=1180 all labeled (wordmark >=1500 only)
+   800-1179 icons, Copilot/Run stay labeled          field <=14ch
+   760-799  k1: Memory/Templates/Import/Validate fold kebab on
+   620-759  k2: State + badge fold in                stats row on
+   <620     k3: Download folds in
+   Field caps are static ch-approximations here; the px probe lands with the
+   rename wiring (plan §3). */
+@media (max-width: 1179px) {
+  /* .layout columns live in base.css now (one home, beside the other bands) */
+  .topbar { gap: 14px; padding: 0 12px; }
+  .actions { gap: 4px; }
   .actions .icon-btn.wide { width: 28px; padding: 0; grid-auto-flow: row; }
   .actions .icon-btn.wide > span { display: none; }
+  .graph-field { width: 112px; }
 }
-@media (max-width: 1180px) {
-  .layout { grid-template-columns: 208px minmax(0, 1fr) 290px; }
-  .graph-field { width: 164px; }
-}
-@media (max-width: 980px) {
-  .topbar { gap: 10px; padding: 0 10px; }
-  .brand-text { display: none; }
-  .graph-field { width: 126px; }
-  .actions { gap: 3px; }
+@media (max-width: 799px) {
+  #btn-memory, #btn-templates, #btn-import, #btn-validate { display: none; }
+  #btn-kebab { display: grid; }
   .action-cluster { gap: 0; }
   .actions-sep { margin: 0; }
   .actions .btn { padding-left: 8px; padding-right: 8px; }
+  .graph-field { width: 96px; }
 }
-
+@media (max-width: 759px) {
+  .topbar { gap: 12px; }
+  #btn-state, #graph-stats { display: none; }
+  .kebab-stats { display: block; }
+}
+@media (max-width: 619px) {
+  #btn-export { display: none; }
+}

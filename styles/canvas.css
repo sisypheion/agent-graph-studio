@@ -256,6 +256,24 @@
   z-index: 10;
 }
 .canvas-toolbar .icon-btn { width: 26px; height: 26px; }
+.canvas-toolbar .icon-btn.wide { width: auto; padding: 0 8px; }
+.undo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border, var(--border-2));
+  background: rgba(93, 128, 255, 0.12);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.undo-chip:hover { background: rgba(93, 128, 255, 0.2); }
+.undo-chip[hidden] { display: none; }
 .zoom-label { min-width: 46px; color: var(--muted); font-size: 11px; background: none; border: 0; cursor: pointer; }
 .zoom-label:hover { color: var(--text); }
 .toolbar-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }

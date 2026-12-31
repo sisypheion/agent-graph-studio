@@ -46,6 +46,14 @@ svg { display: block; }
 .btn.ghost:hover { background: var(--panel-2); }
 .btn.danger { color: #ffc9c9; background: rgba(248, 113, 113, 0.10); border-color: rgba(248, 113, 113, 0.42); }
 .btn.danger:hover { background: rgba(248, 113, 113, 0.20); border-color: rgba(248, 113, 113, 0.68); }
+/* open dialog: three-choice row + safety hint (plan step 4) */
+.open-choices {
+  display: flex;
+  gap: 10px;
+  margin: 14px 0 4px;
+  flex-wrap: wrap;
+}
+.open-hint { margin: 8px 0 2px; max-width: 46ch; }
 .btn.tiny { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
 .btn.full { width: 100%; justify-content: center; }
 .btn:disabled { opacity: 0.6; cursor: default; }
@@ -69,6 +77,14 @@ svg { display: block; }
   display: grid;
   grid-template-columns: 228px minmax(0, 1fr) 322px;
 }
+/* body shrink law (sidebar plan §3): the palette column narrows before the
+   canvas may shrink; below 800 the palette is an icon rail and the console
+   folds to a 36px status strip. The <=1179 band used to live in topbar.css. */
+@media (max-width: 1179px) { .layout { grid-template-columns: 208px minmax(0, 1fr) 290px; } }
+@media (max-width: 799px) { .layout { grid-template-columns: 96px minmax(0, 1fr) 36px; } }
+/* <=619: the palette leaves the grid entirely (fixed drawer, palette.css);
+   the remaining columns are canvas + inspector strip. */
+@media (max-width: 619px) { .layout { grid-template-columns: minmax(0, 1fr) 36px; } }
 
 
 .btn.sm { padding: 5px 10px; font-size: 11px; }

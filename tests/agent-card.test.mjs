@@ -2,6 +2,7 @@
    and department-overview drill-in is a double-click. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { loadStudio, sourceFilesForLayers } from './load-studio.mjs';
 
 class FakeEl {
@@ -25,10 +26,6 @@ bannerEl.parts['.overview-lead'] = part();
 bannerEl.parts['#overview-back'] = part();
 const elements = {
   nodes: nodesEl,
-  'btn-departments': part(),
-  'departments-close': part(),
-  'departments-modal': modalEl,
-  'departments-body': part(),
   'overview-back': part(),
   'overview-banner': bannerEl,
 };
@@ -103,4 +100,30 @@ test('department overview opens an agent graph on double-click, not single-click
   nodesEl.listeners.dblclick(ev);
   assert.equal(AGS.features.departments.chatView().kind, 'agent');
   assert.equal(AGS.features.departments.chatView().label, 'FIRE Critic');
+});
+test('department seed grounds through a placeholder-only read file', () => {
+  // Privacy contract: the grounding PATH committed to this repo is a
+  // $VARS placeholder; the real path (a private local analysis
+  // payload) lives only in the repo-external launchd plist and is read
+  // by the server executor at run time. Nothing here may carry an
+  // absolute or home-anchored path.
+  const loadTemplate = (name) => JSON.parse(readFileSync(
+    new URL(`../components/agent-templates/${name}.json`, import.meta.url), 'utf8'));
+  const templates = ['critic', 'researcher'].map((id) => ({ ...loadTemplate(id) }));
+  const cards = ['finance-fire-critic', 'finance-portfolio-researcher'].map((id) => JSON.parse(readFileSync(
+    new URL(`../components/agents/${id}.json`, import.meta.url), 'utf8')));
+  for (const card of cards) {
+    const resolved = AGS.domain.graph.resolveAgentDef(card, templates);
+    const reads = (resolved.files || []).filter((f) => f.purpose === 'read');
+    assert.ok(reads.length >= 1, `${card.id} carries a read-purpose grounding file`);
+    for (const file of reads) {
+      assert.match(file.path, /^\$[A-Z0-9_]+$/, `${card.id} grounding stays a placeholder`);
+    }
+    const writes = (resolved.files || []).filter((f) => f.purpose === 'write');
+    assert.ok(writes.length >= 1, `${card.id} keeps its template output files`);
+    const seed = departmentOverviewGraph({ id: 'finance', label: 'Finance', agents: [card] }, templates)
+      .nodes.find((n) => n.config.agentId === card.id);
+    assert.ok((seed.config.files || []).some((f) => f.purpose === 'read' && f.path.startsWith('$')),
+      'the department seed carries the grounding read file');
+  }
 });

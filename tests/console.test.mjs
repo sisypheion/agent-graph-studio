@@ -5,6 +5,25 @@ import { loadStudio, sourceFilesForLayers } from './load-studio.mjs';
 
 const AGS = loadStudio(sourceFilesForLayers(['core', 'domain', 'engine', 'ui']));
 
+test('chat-nav sync masks the builder graph-name field while the Production trail is up', () => {
+  const prevDoc = globalThis.document;
+  const field = { style: {} };
+  globalThis.document = {
+    getElementById: () => null,
+    querySelector: (sel) => (sel === '.graph-field' ? field : null),
+  };
+  try {
+    AGS.ui.chatNav.sync('trails');
+    assert.equal(field.style.visibility, 'hidden');
+    AGS.ui.chatNav.sync('chat');
+    assert.equal(field.style.visibility, '');
+    AGS.ui.chatNav.sync('log');
+    assert.equal(field.style.visibility, '');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
 test('consoleExpand toggles expanded and clears collapsed', () => {
   const classes = new Set(['collapsed']);
   const attrs = {};

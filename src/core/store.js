@@ -41,7 +41,13 @@
     };
   }
 
+  let dirtyHook = null;
+  function setDirtyHook(fn) {
+    dirtyHook = fn || null;
+  }
+
   function saveStateSoon() {
+    if (dirtyHook) dirtyHook();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveState, 350);
   }
@@ -67,5 +73,5 @@
     }
   }
 
-  AGS.core.store = { STORAGE_KEY, state, snapshotState, saveState, saveStateSoon, setAutosavePaused, loadSaved };
+  AGS.core.store = { STORAGE_KEY, state, snapshotState, saveState, saveStateSoon, setAutosavePaused, setDirtyHook, loadSaved };
 })(globalThis.AGS = globalThis.AGS || {});

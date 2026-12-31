@@ -97,6 +97,7 @@
         download(`${name}.json`, exportState.json, 'application/json');
         consoleUi.log('Downloaded graph as JSON');
       }
+      AGS.features.dirty && AGS.features.dirty.markClean('export download');
     });
 
     const btnExport = document.getElementById('btn-export');

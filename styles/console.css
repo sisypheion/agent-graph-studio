@@ -45,6 +45,7 @@ body.console-resizing * { cursor: ns-resize !important; user-select: none !impor
   border-bottom: 1px solid transparent;
 }
 .console:not(.collapsed) .console-head { border-bottom-color: var(--border); }
+
 .console-title {
   display: flex;
   align-items: center;
@@ -147,6 +148,7 @@ body.console-resizing * { cursor: ns-resize !important; user-select: none !impor
   color: var(--muted);
 }
 .chat-nav .btn:hover { color: var(--text); }
+.chat-nav-note { opacity: 0.65; font-size: 11px; }
 .chat-nav-count {
   display: inline-grid;
   place-items: center;
@@ -844,3 +846,14 @@ body.console-resizing * { cursor: ns-resize !important; user-select: none !impor
 .ask-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ask-status { padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); font: inherit; font-size: 10px; }
 .ask-remember { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); }
+
+/* ---------- status strip (<=799): the console (a bottom dock inside .stage,
+   not a layout column) folds to a 36px-tall indicator. Only the run dot
+   remains; tabs, action buttons, bodies and the resize handle need ~290px,
+   and the collapse toggle would be a dead control with everything hidden. */
+@media (max-width: 799px) {
+  .console { height: 36px; }
+  .console > :not(.console-head) { display: none !important; }
+  .console-head { height: auto; flex: 1; border-bottom: 0; padding: 0 4px 0 10px; }
+  .console-tabs, .console-actions, .console-resize { display: none; }
+}

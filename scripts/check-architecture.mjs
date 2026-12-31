@@ -17,6 +17,7 @@ const SIZE_LIMIT = 400;
 // Example:
 //   'src/domain/prompt.js': 'static prompt/tool schema data table',
 const SIZE_ALLOWLIST = {
+  'src/features/templates.js': 'declarative template data tables (nodes/edges/schema), one template per entry',
   'src/ui/inspector.js': 'cohesive inspector HTML and bindings for every node type',
   'src/features/copilot/drawer.js': 'cohesive copilot drawer UI: dry-run proposal cards, apply/undo snapshots and model selector',
   'src/engine/run.js': 'run planning, pause/resume and the real/mock execution entry points in one state machine',

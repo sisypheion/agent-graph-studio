@@ -1,341 +1,205 @@
-/* Run trails: read-only research evidence browser. */
+/* Production tab scaffolding: the per-graph file listing and the single
+   click router for run / trace / aborted / last-status rows and monitor
+   actions (graphs level, store views, deep links). The graphs level, banner
+   and store views are monitor.js; the run cards are runviews.js. */
 (function (AGS) {
   'use strict';
   AGS.features = AGS.features || {};
 
   const { esc } = AGS.core.util;
-  const modalUi = AGS.ui.modal;
-  const overlayUi = AGS.ui.overlay;
+  const runviews = () => AGS.features.runviews || {};
+  const monitor = () => AGS.features.monitor || {};
+
+  const word = (v) => (v === undefined || v === null || v === '' ? 'unknown' : String(v));
+  const badge = (w) => (monitor().badge ? monitor().badge(w) : `<span class="trail-badge">${esc(word(w))}</span>`);
+  const fact = (label, value) =>
+    `<span class="trail-fact"><span class="trail-fact-label">${esc(label)}</span>${esc(word(value))}</span>`;
 
   let trailsCurrent = null; // { graph, files } — the listing behind the open view
-  /* Missing or unknowable evidence renders as the word unknown — never a
-     blank-looking zero, never an invented value. */
-  const trailsWord = (v) => (v === undefined || v === null || v === '' ? 'unknown' : String(v));
 
-  function trailsBadge(word) {
-    const s = trailsWord(word);
-    const up = s.toUpperCase();
-    const tone = up === 'OK' || up === 'SUCCESS' || up === 'PASS'
-      ? 'ok'
-      : up === 'FAILED' || up === 'ERROR' || up === 'FAIL'
-        ? 'err'
-        : up === 'WAITING' || up === 'WARN' || up === 'SKIPPED' || up === 'TIMEOUT'
-          ? 'warn'
-          : 'unknown';
-    return `<span class="trail-badge ${tone}">${esc(s)}</span>`;
+  function bodyEl() {
+    return document.getElementById('trails-console-body');
   }
 
-  function trailsFact(label, value) {
-    return `<span class="trail-fact"><span class="trail-fact-label">${esc(label)}</span>${esc(trailsWord(value))}</span>`;
-  }
-
-  function trailsParseLast(line) {
-    const text = String(line || '').trim();
-    const out = { status: 'unknown', nodes: [], branches: [], wallMs: null, parsed: false };
-    if (!text) return out;
-    const statusMatch = text.match(/\b(OK|FAILED|WAITING|ERROR)\b/i);
-    if (statusMatch) { out.status = statusMatch[1].toUpperCase(); out.parsed = true; }
-    const nodesMatch = text.match(/nodes=\[([^\]]*)\]/);
-    if (nodesMatch) {
-      out.nodes = nodesMatch[1].split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-      out.parsed = true;
-    }
-    const branchesMatch = text.match(/branches=\[(.*?)\](?=\s|$)/);
-    if (branchesMatch) {
-      const re = /\(\s*['"]([^'"]*)['"]\s*,\s*['"]([^'"]*)['"]\s*\)/g;
-      let m;
-      while ((m = re.exec(branchesMatch[1]))) out.branches.push({ router: m[1], target: m[2] });
-      out.parsed = true;
-    }
-    const wallMatch = text.match(/wall_ms=([^\s]+)/);
-    if (wallMatch) { out.wallMs = wallMatch[1]; out.parsed = true; }
-    return out;
-  }
-
-  function trailsModal() {
-    return document.getElementById('trails-modal');
-  }
-
-  function trailsStatusWord(stamp) {
-    if (!stamp || typeof stamp !== 'object') return 'unknown';
-    if (stamp.awaiting_review === true) return 'WAITING';
-    if (stamp.finished === true) return 'OK';
-    if (stamp.finished === false) return 'FAILED';
-    return 'unknown';
-  }
-
-  function trailsStampFacts(row) {
-    const s = row && row.stamp && typeof row.stamp === 'object' ? row.stamp : null;
-    const wall = s && s.wall_ms !== undefined && s.wall_ms !== null ? `${s.wall_ms} ms` : 'unknown';
-    return `<span class="trail-fact"><span class="trail-fact-label">wall</span>${esc(wall)}</span>
-      ${trailsFact('trace calls', s ? s.trace_calls : undefined)}`;
-  }
-
-  function trailsStampMeta(row) {
-    const s = row && row.stamp && typeof row.stamp === 'object' ? row.stamp : null;
-    return trailsBadge(trailsStatusWord(s)) + trailsStampFacts(row);
-  }
-
-  function trailsBackBar(backAttr, backLabel, rightText) {
-    const right = rightText ? `<span class="muted small">${esc(rightText)}</span>` : '';
-    return `<div class="trails-backbar"><button class="btn tiny ghost" ${backAttr}>&larr; ${esc(backLabel)}</button>${right}</div>`;
-  }
-
-  function openTrails() {
-    modalUi.open(trailsModal());
-    trailsShowGraphs();
-  }
-
-  function closeTrails() {
-    modalUi.close(trailsModal());
-  }
-
-  async function trailsShowGraphs() {
-    trailsCurrent = null;
-    const body = document.getElementById('trails-body');
-    if (!body) return;
-    if (location.protocol === 'file:') {
-      body.innerHTML = '<p class="library-empty">Run evidence is served next to serve.py — open the studio from http://127.0.0.1:8770/ to browse trails.</p>';
-      return;
-    }
-    body.innerHTML = '<p class="library-empty">Loading run trails…</p>';
-    try {
-      const res = await fetch('/agents/runs', { cache: 'no-store' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      trailsRenderGraphs(Array.isArray(data.graphs) ? data.graphs : []);
-    } catch (err) {
-      body.innerHTML = `<p class="library-empty">Could not load run trails (${esc(err.message)}). The panel reads /agents/runs from python3 serve.py only.</p>`;
-    }
-  }
-
-  function trailsRenderGraphs(graphs) {
-    const body = document.getElementById('trails-body');
-    if (!body) return;
-    if (!graphs.length) {
-      body.innerHTML = '<p class="library-empty">No run graphs yet. Cadence stamps and per-call traces land in the runs root (AGENTS_RUNS_DIR on serve.py\'s side), one directory per graph.</p>';
-      return;
-    }
-    const rows = graphs.map((g) => {
-      const last = trailsParseLast(g.last);
-      const hasStamp = Boolean(g.last && String(g.last).trim());
-      const facts = [
-        trailsFact('runs', g.runs),
-        last.wallMs ? trailsFact('wall', `${last.wallMs} ms`) : '',
-      ].join('');
-      const nodes = last.nodes.length
-        ? `<div class="trail-detail"><span class="trail-detail-label">Nodes</span><span class="trail-chips">${last.nodes.map((n) => `<span class="trail-chip">${esc(n)}</span>`).join('')}</span></div>`
-        : '';
-      const branches = last.branches.length
-        ? `<div class="trail-detail"><span class="trail-detail-label">Branches</span><span class="trail-chips">${last.branches.map((b) => `<span class="trail-chip">${esc(b.router)} &rarr; ${esc(b.target)}</span>`).join('')}</span></div>`
-        : '';
-      const fallback = hasStamp && !last.parsed
-        ? `<div class="trail-detail"><span class="trail-detail-label">Last stamp</span><span class="trail-detail-value">${esc(String(g.last))}</span></div>`
-        : '';
-      const empty = hasStamp ? '' : '<div class="trail-detail"><span class="trail-detail-label">Last run</span><span class="trail-detail-value">no stamp yet</span></div>';
-      return `
-      <div class="library-row trails-row" data-trails-graph="${esc(trailsWord(g.graph))}">
-        <div class="library-info">
-          <div class="trails-row-head"><b>${esc(trailsWord(g.graph))}</b>${trailsBadge(hasStamp ? last.status : 'unknown')}</div>
-          <div class="trail-facts">${facts}</div>
-          ${nodes}${branches}${fallback}${empty}
-        </div>
-      </div>`;
-    }).join('');
-    body.innerHTML = `<div class="trails-list">${rows}</div>`;
-  }
-
-  async function trailsShowGraph(graph) {
+  /* The listing fetches each stamp (for its status word); stamps stay in the
+     files, so "Back to runs" re-renders without refetching. */
+  async function showGraph(graph, notice) {
+    monitor().beginView && monitor().beginView();
     trailsCurrent = { graph, files: [] };
-    const body = document.getElementById('trails-body');
+    const body = bodyEl();
     if (!body) return;
-    body.innerHTML = '<p class="library-empty">Loading runs…</p>';
+    /* A notice here comes from monitor.enterDeep's fallback on an older
+       server: it names why the listing is shown, then ages out on navigate. */
+    body.innerHTML = `${notice ? `<div class="monitor-notice">${esc(notice)}</div>` : ''}<p class="library-empty">Loading runs…</p>`;
     try {
       const res = await fetch(`/agents/runs/${encodeURIComponent(graph)}`, { cache: 'no-store' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(data && data.error ? data.error : `HTTP ${res.status}`);
       const files = Array.isArray(data.files) ? data.files : [];
-      // Each stamp is fetched so its row can show wall_ms, the result word and
-      // trace_calls; a stamp that vanished or fails keeps the word unknown.
       const rows = await Promise.all(files.map(async (row) => {
-        if (row.kind !== 'stamp') return { ...row };
+        if (!row || row.kind !== 'stamp') return row;
         try {
-          const sres = await fetch(`/agents/runs/${encodeURIComponent(graph)}/${encodeURIComponent(String(row.name))}`, { cache: 'no-store' });
-          if (sres.ok) return { ...row, stamp: await sres.json() };
-        } catch { /* stamp fields stay unknown */ }
+          const sres = await fetch(
+            `/agents/runs/${encodeURIComponent(graph)}/${encodeURIComponent(String(row.name))}`,
+            { cache: 'no-store' });
+          if (sres.ok) {
+            const stamp = await sres.json();
+            return { ...row, stamp: (stamp && typeof stamp === 'object') ? stamp : null };
+          }
+        } catch { /* the stamp view stays openable; its row just shows unknown */ }
         return { ...row };
       }));
-      trailsRenderFiles(graph, rows);
+      renderFiles(graph, rows, notice);
     } catch (err) {
-      body.innerHTML = `<p class="library-empty">Could not load the runs of "${esc(graph)}" (${esc(err.message)}).</p>`;
+      body.innerHTML = `${notice ? `<div class="monitor-notice">${esc(notice)}</div>` : ''}<p class="library-empty">Could not load the runs of "${esc(graph)}" (${esc(err.message)}).</p>`;
     }
   }
 
-  function trailsRenderFiles(graph, files) {
+  function renderFiles(graph, files, notice) {
     trailsCurrent = { graph, files };
-    const body = document.getElementById('trails-body');
+    /* Back at the listing: the open run leaves the URL (showRun records it). */
+    monitor().recordLink && monitor().recordLink(graph);
+    const body = bodyEl();
     if (!body) return;
-    const head = trailsBackBar('data-trails-back-graphs', 'All graphs', graph);
+    const head = (runviews().backBar || backBarFallback)('data-trails-back-graphs="1"', 'All graphs', graph);
     const rows = files.map((f) => {
-      const isStamp = f.kind === 'stamp';
-      const badge = isStamp ? trailsBadge(trailsStatusWord(f.stamp)) : trailsBadge(f.kind);
-      const facts = isStamp
-        ? `${trailsStampFacts(f)}${trailsFact('modified', f.mtime)}`
-        : `${trailsFact('size', `${trailsWord(f.size)} bytes`)}${trailsFact('modified', f.mtime)}`;
+      const isStamp = Boolean(f && f.kind === 'stamp' && f.stamp && typeof f.stamp === 'object');
       const attrs = f.kind === 'stamp'
-        ? `data-trails-run="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}"`
+        ? `data-trails-run="${esc(word(f.name))}" data-trails-graph="${esc(graph)}" aria-label="Open run ${esc(word(f.name))}"`
         : f.kind === 'aborted'
-          ? `data-trails-aborted="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}"`
+          ? `data-trails-aborted="${esc(word(f.name))}" data-trails-graph="${esc(graph)}" aria-label="Open aborted record ${esc(word(f.name))}"`
           : f.kind === 'trace'
-            // a killed run carries a trace but no stamp: the trace row is the
-            // only door into that run's evidence
-            ? `data-trails-trace="${esc(trailsWord(f.name))}" data-trails-graph="${esc(graph)}"`
-            : '';
+            ? `data-trails-trace="${esc(word(f.name))}" data-trails-graph="${esc(graph)}" aria-label="Open trace ${esc(word(f.name))}"`
+            : f.kind === 'last'
+              ? `data-trails-last="1" data-trails-graph="${esc(graph)}" aria-label="Open the graph's current status"`
+              : '';
+      const stamp = isStamp ? runviews().statusWord(f.stamp) : null;
+      const badgeHtml = isStamp ? badge(stamp) : badge(f.kind);
+      const facts = isStamp
+        ? `${fact('trace calls', f.stamp.trace_calls)}${fact('modified', f.mtime)}`
+        : `${fact('size', `${word(f && f.size)} bytes`)}${fact('modified', f && f.mtime)}`;
       return `
-        <div class="library-row trails-row" ${attrs}>
+        <button type="button" class="library-row trails-row" ${attrs}>
           <div class="library-info">
-            <div class="trails-row-head"><b>${esc(trailsWord(f.name))}</b>${badge}</div>
+            <div class="trails-row-head"><b>${esc(word(f.name))}</b>${badgeHtml}</div>
             <div class="trail-facts">${facts}</div>
           </div>
-        </div>`;
+        </button>`;
     }).join('');
-    body.innerHTML = head + `<div class="trails-list">${rows || '<p class="library-empty">No run files in this graph yet.</p>'}</div>`;
+    body.innerHTML = (notice ? `<div class="monitor-notice">${esc(notice)}</div>` : '')
+      + head
+      + `<div class="trails-list">${rows || '<p class="library-empty">No run files in this graph yet.</p>'}</div>`;
   }
 
-  async function trailsShowRun(graph, name) {
-    const body = document.getElementById('trails-body');
+  function backBarFallback(attr, label, right) {
+    return `<div class="trails-backbar"><button class="btn tiny ghost" ${attr}>&larr; ${esc(label)}</button><span class="muted small">${esc(right || '')}</span></div>`;
+  }
+
+  /* Legacy-fallback listing for a serve.py without /agents/monitor: the old
+     graphs payload, rendered as production rows with parsed status badges. */
+  async function showFallbackGraphs(reason) {
+    const t = monitor().beginView ? monitor().beginView() : null;
+    const body = bodyEl();
     if (!body) return;
-    const row = (trailsCurrent && trailsCurrent.graph === graph && Array.isArray(trailsCurrent.files))
-      ? trailsCurrent.files.find((f) => f.name === name) : null;
-    // The stamp carries the trace's real file name (the trace is named for the
-    // run's start, the stamp is written at the run's end, so the names differ);
-    // trust the stamp and only fall back to the name mapping (pre-trace runs).
-    const traceName = (row && row.stamp && typeof row.stamp.trace === 'string' && row.stamp.trace)
-      ? row.stamp.trace
-      : String(name).replace(/\.json$/, '.trace.jsonl');
-    const stamp = row && row.stamp && typeof row.stamp === 'object' ? row.stamp : null;
-    const head = trailsBackBar('data-trails-back-files', 'Back to runs', graph) + `
-      <div class="library-row trails-row">
-        <div class="library-info">
-          <div class="trails-row-head"><b>${esc(trailsWord(name))}</b>${trailsBadge(trailsStatusWord(stamp))}</div>
-          <div class="trail-facts">${trailsStampFacts(row || {})}${trailsFact('trace file', traceName)}</div>
-        </div>
-      </div>`;
-    body.innerHTML = head + '<p class="library-empty">Loading trace…</p>';
-    let out;
+    body.innerHTML = '<p class="library-empty">Loading runs…</p>';
+    let rows = [];
+    let errText = '';
     try {
-      const res = await fetch(`/agents/runs/${encodeURIComponent(graph)}/${encodeURIComponent(traceName)}`, { cache: 'no-store' });
-      if (res.status === 404) {
-        out = '<p class="library-empty">No trace file for this run — pre-trace runs carry a stamp only.</p>';
-      } else if (!res.ok) {
-        out = `<p class="library-empty">Trace unavailable (HTTP ${esc(String(res.status))}).</p>`;
-      } else {
-        out = trailsTraceCards(await res.text());
-      }
-    } catch (err) {
-      out = `<p class="library-empty">Could not load the trace (${esc(err.message)}).</p>`;
+      const res = await fetch('/agents/runs', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data && data.error ? data.error : `HTTP ${res.status}`);
+      rows = Array.isArray(data.graphs) ? data.graphs : [];
+    } catch (err) { errText = err.message; }
+    if (t !== null && monitor().isLive && !monitor().isLive(t)) return;
+    if (errText) {
+      body.innerHTML = `<p class="library-empty">Could not load run trails (${esc(errText)}). The Production panel reads its run evidence from python3 serve.py.</p>`;
+      return;
     }
-    body.innerHTML = head + out;
+    const head = `<div class="monitor-head">
+      <div>
+        <div class="monitor-title">Production</div>
+        <div class="monitor-sub">The agents' run trail: stamps, review-gate waits, escalations, research stores (briefs, verdicts, parked). The console's own session traces live in Runs.</div>
+      </div>
+      <div class="monitor-head-right"><button class="btn tiny ghost" data-monitor-refresh>Refresh</button></div>
+    </div>`;
+    const list = rows.length
+      ? `<div class="trails-list">${rows.map(fallbackRow).join('')}</div>`
+      : '<p class="library-empty">No run graphs yet.</p>';
+    body.innerHTML = `${head}${reason ? `<div class="monitor-notice">${esc(reason)}</div>` : ''}${list}`;
   }
 
-  function trailsTraceCards(text) {
-    const cards = [];
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      try {
-        const rec = JSON.parse(line);
-        if (!rec || typeof rec !== 'object' || Array.isArray(rec)) throw new Error('not a record');
-        cards.push(`
-          <div class="library-row trails-row">
-            <div class="library-info">
-              <div class="trails-row-head"><b>#${esc(trailsWord(rec.seq))} ${esc(trailsWord(rec.kind))}</b>${trailsBadge(rec.outcome)}</div>
-              <div class="trail-facts">${trailsFact('model', rec.model)}${trailsFact('wall', rec.wall_ms !== undefined && rec.wall_ms !== null ? `${rec.wall_ms} ms` : 'unknown')}</div>
-              <div class="trail-detail"><span class="trail-detail-label">Detail</span><span class="trail-detail-value">${esc(trailsWord(rec.detail))}</span></div>
-            </div>
-          </div>`);
-      } catch {
-        cards.push(`<div class="library-row"><div class="library-info"><b>unparsed line</b><span class="library-meta">${esc(line)}</span></div></div>`);
-      }
-    }
-    return cards.length
-      ? `<div class="trails-list">${cards.join('')}</div>`
-      : '<p class="library-empty">The trace file exists but holds no records.</p>';
-  }
-
-  async function trailsShowTrace(graph, name) {
-    const body = document.getElementById('trails-body');
-    if (!body) return;
-    const head = trailsBackBar('data-trails-back-files', 'Back to runs', graph) + `
-      <div class="library-row trails-row">
+  function fallbackRow(g) {
+    const has = Boolean(g && g.last && String(g.last).trim());
+    const parsed = has ? (runviews().parseLastLine ? runviews().parseLastLine(g.last) : { status: 'unknown' }) : { status: 'unknown' };
+    return `
+      <button type="button" class="library-row trails-row" data-trails-graph="${esc(word(g.graph))}" aria-label="Open graph ${esc(word(g.graph))}">
         <div class="library-info">
-          <div class="trails-row-head"><b>${esc(trailsWord(name))}</b>${trailsBadge('trace')}</div>
-          <div class="trail-detail"><span class="trail-detail-value">Per-call trace &mdash; one record per model call</span></div>
+          <div class="trails-row-head"><b>${esc(word(g.graph))}</b>${badge(has ? parsed.status : 'unknown')}</div>
+          <div class="trail-facts"><span class="trail-fact"><span class="trail-fact-label">runs</span>${esc(word(g.runs))}</span></div>
+          ${has ? `<div class="trail-detail"><span class="trail-detail-label">Last status</span><span class="trail-detail-value trail-mono">${esc(String(g.last))}</span></div>` : ''}
         </div>
-      </div>`;
-    body.innerHTML = head + '<p class="library-empty">Loading trace…</p>';
-    let out;
-    try {
-      const res = await fetch(`/agents/runs/${encodeURIComponent(graph)}/${encodeURIComponent(String(name))}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      out = trailsTraceCards(await res.text());
-    } catch (err) {
-      out = `<p class="library-empty">Could not load the trace (${esc(err.message)}).</p>`;
-    }
-    body.innerHTML = head + out;
+      </button>`;
   }
 
-  async function trailsShowAborted(graph, name) {
-    const body = document.getElementById('trails-body');
-    if (!body) return;
-    const head = trailsBackBar('data-trails-back-files', 'Back to runs', graph) + `
-      <div class="library-row trails-row">
-        <div class="library-info">
-          <div class="trails-row-head"><b>${esc(trailsWord(name))}</b>${trailsBadge('aborted')}</div>
-          <div class="trail-detail"><span class="trail-detail-value">Aborted record &mdash; one line per kill</span></div>
-        </div>
-      </div>`;
-    body.innerHTML = head + '<p class="library-empty">Loading…</p>';
-    let out;
-    try {
-      const res = await fetch(`/agents/runs/${encodeURIComponent(graph)}/${encodeURIComponent(String(name))}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      const lines = text.split(/\r?\n/).filter((l) => l.trim());
-      out = lines.length
-        ? `<div class="trails-list">${lines.map((l) => `<div class="library-row trails-row"><div class="library-info"><div class="trail-detail"><span class="trail-detail-label">Record</span><span class="trail-detail-value">${esc(l)}</span></div></div></div>`).join('')}</div>`
-        : '<p class="library-empty">The aborted record is empty.</p>';
-    } catch (err) {
-      out = `<p class="library-empty">Could not load the aborted record (${esc(err.message)}).</p>`;
-    }
-    body.innerHTML = head + out;
-  }
-
-  let bound = false;
+  /* Click router for the whole Production tab: monitor actions (graphs
+     level, banner opens, store chips), listing navigation and run-level
+     openings. One delegated listener; every route resolves through the
+     module that owns the view. */
+  /* Binds once per body element: idempotent for the static console chrome,
+     and safe if a re-render ever replaces the element (the old listener
+     moves off it instead of routing clicks for a detached node). */
+  let boundEl = null;
   function bind() {
-    if (bound) return;
-    bound = true;
-    document.getElementById('btn-trails').addEventListener('click', openTrails);
-    document.getElementById('trails-close').addEventListener('click', closeTrails);
-    const modal = trailsModal();
-    modalUi.bindDismiss(modal, closeTrails);
-    document.getElementById('trails-body').addEventListener('click', (ev) => {
-      if (ev.target.closest('[data-trails-back-files]')) {
-        if (trailsCurrent) trailsRenderFiles(trailsCurrent.graph, trailsCurrent.files);
-        return;
-      }
-      if (ev.target.closest('[data-trails-back-graphs]')) return trailsShowGraphs();
-      const graphEl = ev.target.closest('[data-trails-graph]');
-      if (!graphEl) return;
-      const runEl = ev.target.closest('[data-trails-run]');
-      if (runEl) return trailsShowRun(graphEl.dataset.trailsGraph, runEl.dataset.trailsRun);
-      const abortedEl = ev.target.closest('[data-trails-aborted]');
-      if (abortedEl) return trailsShowAborted(graphEl.dataset.trailsGraph, abortedEl.dataset.trailsAborted);
-      const traceEl = ev.target.closest('[data-trails-trace]');
-      if (traceEl) return trailsShowTrace(graphEl.dataset.trailsGraph, traceEl.dataset.trailsTrace);
-      trailsShowGraph(graphEl.dataset.trailsGraph);
-    });
-    overlayUi.register({ isOpen: () => modalUi.isOpen(modal), close: closeTrails });
+    const body = document.getElementById('trails-console-body');
+    if (!body || body === boundEl) return;
+    if (boundEl && boundEl.removeEventListener) boundEl.removeEventListener('click', onClick);
+    boundEl = body;
+    body.addEventListener('click', onClick);
   }
 
-  AGS.features.trails = { bind, openTrails, closeTrails };
+  function onClick(ev) {
+    const mon = monitor();
+    const rv = runviews();
+    const open = ev.target.closest('[data-monitor-open]');
+    if (open) { mon.openRef && mon.openRef(open.dataset.monitorGraph, open.dataset.monitorOpen); return; }
+    const runTs = ev.target.closest('[data-monitor-open-run]');
+    if (runTs) { mon.openRunTs && mon.openRunTs(runTs.dataset.monitorOpenRun); return; }
+    const store = ev.target.closest('[data-monitor-store]');
+    if (store) { mon.showStore && mon.showStore(store.dataset.monitorStore); return; }
+    if (ev.target.closest('[data-monitor-refresh]')) { mon.showGraphs && mon.showGraphs(true); return; }
+    if (ev.target.closest('[data-monitor-back]') || ev.target.closest('[data-trails-back-graphs]')) {
+      mon.showGraphs && mon.showGraphs();
+      return;
+    }
+    const backTo = ev.target.closest('[data-trails-back-to]');
+    if (backTo) { showGraph(backTo.dataset.trailsBackTo); return; }
+    const backFiles = ev.target.closest('[data-trails-back-files]');
+    if (backFiles && trailsCurrent) { renderFiles(trailsCurrent.graph, trailsCurrent.files); return; }
+    const graphEl = ev.target.closest('[data-trails-graph]');
+    if (!graphEl) return;
+    /* Rows carry both the graph and the row kind; the file listing itself is
+       the fallthrough (its attrs name the graph only). */
+    const graph = graphEl.dataset.trailsGraph;
+    if (ev.target.closest('[data-trails-last]')) { rv.showLast && rv.showLast(graph); return; }
+    const runEl = ev.target.closest('[data-trails-run]');
+    if (runEl) { rv.showRun && rv.showRun(graph, runEl.dataset.trailsRun); return; }
+    const abortedEl = ev.target.closest('[data-trails-aborted]');
+    if (abortedEl) { rv.showAborted && rv.showAborted(graph, abortedEl.dataset.trailsAborted); return; }
+    const traceEl = ev.target.closest('[data-trails-trace]');
+    if (traceEl) { rv.showTrace && rv.showTrace(graph, traceEl.dataset.trailsTrace); return; }
+    showGraph(graph);
+  }
+
+  /* chat.js's switchConsoleTab('trails') lands here; the Production graphs
+     level (banner, store chips) is monitor.showGraphs' job. */
+  function showConsoleTrails() {
+    if (monitor().showGraphs) {
+      monitor().showGraphs();
+      return;
+    }
+    const body = bodyEl();
+    if (body) body.innerHTML = 'Production evidence is served next to serve.py — open the studio from http://127.0.0.1:8770/ to browse it.';
+  }
+
+  AGS.features.trails = { bind, showConsoleTrails, showGraph, renderFiles, showFallbackGraphs };
 })(globalThis.AGS = globalThis.AGS || {});

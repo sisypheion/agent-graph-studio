@@ -9,9 +9,17 @@
   "model": "qwen3.8:27b-mxfp8",
   "skills": ["steelman", "magnitude-gating"],
   "memory": { "backend": "memory", "threadId": "critic-{{domain:slug}}" },
-  "files": [
-    { "path": "data/agents/{{domain:slug}}/critiques.md", "purpose": "write" }
-  ],
+ "files": [
+  {
+   "path": "data/agents/{{domain:slug}}/critiques.md",
+   "purpose": "write"
+  },
+  {
+   "name": "Grounding file",
+   "path": "$AGS_GROUNDING_FINANCE_FILE",
+   "purpose": "read"
+  }
+ ],
   "steps": [
     {
       "title": "Steelman",

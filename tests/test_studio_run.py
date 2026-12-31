@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import tempfile
 import threading
 import time
@@ -81,7 +82,7 @@ def snapshot(extra_nodes=None, extra_edges=None, breakpoints=None, model="local-
 
 
 class PrepareGraphTest(unittest.TestCase):
-    def test_drops_resource_nodes_and_edges_and_warns_about_tools(self):
+    def test_drops_resource_nodes_and_keeps_declared_tools_silent(self):
         graph = snapshot(
             extra_nodes=[
                 {"id": "tool1", "type": "tool", "config": {"title": "SQL"}},
@@ -100,9 +101,10 @@ class PrepareGraphTest(unittest.TestCase):
         self.assertNotIn("file1", ids)
         self.assertEqual([e["id"] for e in prepared["graph"]["edges"]], ["e1", "e2", "e3"])
         self.assertEqual(prepared["breakpoints"], ["llm"])
-        self.assertEqual(len(prepared["warnings"]), 2)
+        # Declared tools on LLM nodes now run the agent tool loop, so the only
+        # warning is the resource-only one.
+        self.assertEqual(len(prepared["warnings"]), 1)
         self.assertTrue(any("resource-only" in w for w in prepared["warnings"]))
-        self.assertTrue(any("sql_query" in w and "not invoked" in w for w in prepared["warnings"]))
 
     def test_refuses_cloud_or_missing_model(self):
         with self.assertRaisesRegex(ValueError, "cloud model"):
@@ -535,6 +537,93 @@ class ServeRunEndpointTest(unittest.TestCase):
             result = json.loads(raw.splitlines()[-1])
             self.assertEqual(result["status"], "completed")
             self.assertIn("after restart", raw)
+
+
+class GroundingTest(unittest.TestCase):
+    """LLM/Agent read-purpose file attachments: local grounding, env-resolved."""
+
+    def _prepared(self, files):
+        graph = snapshot()
+        graph["nodes"][1]["config"]["files"] = files
+        return prepare_graph(graph)
+
+    def test_read_purpose_injects_file_and_reports_reference_not_content(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as handle:
+            handle.write("GOALMARKER-7391 financial independence by 45\n")
+            path = handle.name
+        capture = {}
+
+        class CaptureChat(StubModel):
+            def chat(self, model, messages, **kwargs):
+                capture["messages"] = messages
+                return {"message": {"role": "assistant", "content": "grounded picture"}}
+
+        try:
+            os.environ["AGS_GROUNDING_TEST_FILE"] = path
+            run = GraphRun(
+                GraphExecutor(
+                    self._prepared(
+                        [{"name": "Goals", "path": "$AGS_GROUNDING_TEST_FILE", "purpose": "read"}]
+                    )["graph"],
+                    CaptureChat(),
+                ),
+                "what is possible",
+            ).run()
+        finally:
+            os.environ.pop("AGS_GROUNDING_TEST_FILE", None)
+        self.assertIn(run.status, ("waiting_human",))
+        system_text = "\n".join(
+            str(m.get("content", "")) for m in capture["messages"] if m.get("role") == "system"
+        )
+        self.assertIn("GOALMARKER-7391", system_text)
+        # Artifact hygiene: the file content rides the prompt only; the run
+        # state and outputs must not gain a copy of it.
+        state_text = "\n".join(str(m.get("content", "")) for m in run.state["messages"])
+        self.assertNotIn("GOALMARKER-7391", state_text)
+        grounded_ref = next(
+            (e.get("output", {}).get("grounded") for e in run.events
+             if e.get("node_id") == "llm" and isinstance(e.get("output"), dict)),
+            None,
+        )
+        self.assertTrue(grounded_ref and grounded_ref.get(path) == len(
+            open(path, encoding="utf-8").read()
+        ))
+
+    def test_unresolved_and_nonread_paths_warn_and_continue_ungrounded(self):
+        capture = {}
+
+        class CaptureChat(StubModel):
+            def chat(self, model, messages, **kwargs):
+                capture["messages"] = messages
+                return {"message": {"role": "assistant", "content": "picture without grounding"}}
+
+        os.environ.pop("AGS_TEST_UNSET_VAR", None)
+        run = GraphRun(
+            GraphExecutor(
+                self._prepared(
+                    [
+                        {"name": "Extra", "path": "/tmp/never-read.txt", "purpose": "reference"},
+                        {"name": "Goals", "path": "$AGS_TEST_UNSET_VAR", "purpose": "read"},
+                    ]
+                )["graph"],
+                CaptureChat(),
+            ),
+            "what is possible",
+        ).run()
+        self.assertIn(run.status, ("waiting_human",))
+        outputs = [
+            e.get("output", {})
+            for e in run.events
+            if e.get("node_id") == "llm" and isinstance(e.get("output"), dict)
+        ]
+        warns = [w for out in outputs for w in out.get("grounding_warnings", [])]
+        self.assertTrue(any("AGS_TEST_UNSET_VAR" in w for w in warns))
+        self.assertTrue(any("not executed" in w for w in warns))
+        self.assertFalse(any(out.get("grounded") for out in outputs))
+        system_text = "\n".join(
+            str(m.get("content", "")) for m in capture["messages"] if m.get("role") == "system"
+        )
+        self.assertNotIn("AGS_TEST_UNSET_VAR", system_text)
 
 
 if __name__ == "__main__":

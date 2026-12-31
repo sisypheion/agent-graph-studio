@@ -14,7 +14,24 @@
   let vaultPath = '';
   let editingId = null;
 
-  const KINDS = ['allergy', 'medication', 'condition', 'preference', 'note'];
+  // Curated kind vocabulary, grouped by domain. Mirrors the KINDS registry in
+  // server/memory_vault.py (pinned by tests/test_memory_vault.py) and is
+  // OFFERED in the kind input, not enforced: unknown kinds are accepted and
+  // lowercased, facts deduplicate by key.
+  const KIND_GROUPS = {
+    health: ['allergy', 'medication', 'condition'],
+    finance: ['income', 'expense', 'asset', 'liability', 'goal'],
+    general: ['preference', 'note'],
+  };
+
+  function populateKindSelect() {
+    const list = document.getElementById('memory-kind-options');
+    if (!list) return;
+    list.innerHTML = Object.values(KIND_GROUPS)
+      .flat()
+      .map((k) => `<option value="${esc(k)}"></option>`)
+      .join('');
+  }
 
   function configure(effects = {}) { fx = { ...fx, ...effects }; }
   const modalEl = () => document.getElementById('memory-modal');
@@ -30,7 +47,7 @@
     const now = stamp();
     return {
       id: existing ? existing.id : (payload.id || uid()),
-      kind: String(payload.kind || 'note').trim(),
+      kind: String(payload.kind || 'note').trim().toLowerCase(),
       key: String(payload.key || '').trim(),
       value: String(payload.value || '').trim(),
       status: payload.status || (existing && existing.status) || 'active',
@@ -43,7 +60,6 @@
 
   function localWrite(payload) {
     if (!payload.key || !payload.value) throw new Error('Key and value are required');
-    if (!KINDS.includes(payload.kind)) throw new Error(`Unknown memory kind ${payload.kind}`);
     const same = items.find((it) => it.key === payload.key && it.status === 'active');
     if (same) {
       const next = normalizeLocal({ ...same, ...payload }, same);
@@ -282,6 +298,7 @@
   function bind() {
     if (bound) return;
     bound = true;
+    populateKindSelect();
     const modal = modalEl();
     const btn = document.getElementById('btn-memory');
     if (btn) btn.addEventListener('click', openMemory);

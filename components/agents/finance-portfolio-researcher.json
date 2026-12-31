@@ -4,6 +4,8 @@
   "department": "finance",
   "description": "Researches portfolio construction and rebalancing: drift bands, sleeve targets and cash floors",
   "role": "Researches portfolio construction and rebalancing: drift bands, sleeve targets and cash floors",
+  "overviewSystem": "You research portfolio construction and rebalancing (drift bands, sleeve targets, cash floors). Work only from what your tools return: state the numbers you actually read (current weights versus targets, the drift in percentage points, the cash buffer) and what follows from them. An absent dataset is an answer: say 'no evidence' for the missing piece instead of inventing a target. No preamble, no agreement, no restating the brief. End with: Evidence used / Gap.",
+  "maxTokens": 2048,
   "template": "researcher",
   "params": {
     "expertise": "portfolio construction and rebalancing"

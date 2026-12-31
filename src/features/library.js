@@ -57,8 +57,23 @@
     libraryWrite(entries);
     renderLibrary();
     fx.refreshDesigns();
+    AGS.features.dirty && AGS.features.dirty.markClean('library snapshot');
   }
 
+  // Safety snapshot for the open dialog's Replace path: silently upserts the
+  // CURRENT graph as a same-name entry (no confirm — replacing one's own
+  // latest snapshot is the point of a pre-replace snapshot).
+  function snapshotCurrent() {
+    const name = String(state.name || '').trim() || 'Untitled graph';
+    const entries = libraryAll();
+    const idx = entries.findIndex((e) => String((e.snapshot && e.snapshot.name) || '').trim() === name);
+    const entry = { id: idx >= 0 ? entries[idx].id : uid('lib'), name, savedAt: Date.now(), snapshot: currentSnapshot() };
+    if (idx >= 0) entries[idx] = entry; else entries.unshift(entry);
+    libraryWrite(entries);
+    renderLibrary();
+    AGS.features.dirty && AGS.features.dirty.markClean('library snapshot');
+    return entry;
+  }
   function openLibraryGraph(id) {
     const entry = libraryAll().find((e) => e.id === id);
     if (!entry || !entry.snapshot) return;
@@ -84,6 +99,7 @@
     if (!entry || !entry.snapshot) return;
     download(`${entry.snapshot.name || 'graph'}.json`, snapshotJson(entry.snapshot), 'application/json');
     consoleUi.log(`Downloaded "${entry.snapshot.name}" from saved agents`, 'ok');
+    AGS.features.dirty && AGS.features.dirty.markClean('library download');
   }
 
   function deleteFromLibrary(id) {
@@ -105,9 +121,15 @@
     return new Date(ts).toISOString().slice(0, 10);
   }
 
+  let libTab = 'graphs'; // 'graphs' | 'departments'
   function renderLibrary() {
     const list = document.getElementById('library-list');
     if (!list) return;
+    document.querySelectorAll('.lib-tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.libtab === libTab));
+    if (libTab === 'departments') {
+      AGS.features.departments.renderLibraryTab(list);
+      return;
+    }
     const entries = libraryAll().slice().sort((a, b) => b.savedAt - a.savedAt);
     if (!entries.length) {
       list.innerHTML = `<div class="library-empty library-empty-panel">
@@ -138,9 +160,14 @@
     return document.getElementById('library-modal');
   }
 
-  function openLibrary() {
+  function openLibrary(tab) {
+    if (tab === 'departments') libTab = 'departments';
     renderLibrary();
     modalUi.open(libraryModal());
+  }
+  function setLibraryTab(tab) {
+    libTab = tab === 'departments' ? 'departments' : 'graphs';
+    renderLibrary();
   }
 
   function closeLibrary() {
@@ -151,7 +178,11 @@
   function bind() {
     if (bound) return;
     bound = true;
-    document.getElementById('btn-library').addEventListener('click', openLibrary);
+    document.getElementById('btn-library').addEventListener('click', () => openLibrary());
+    document.querySelectorAll('.lib-tabs .tab').forEach((b) => b.addEventListener('click', () => setLibraryTab(b.dataset.libtab)));
+    /* The Departments tab rides in the Library panel: its rows open the same
+       overview/agent views the departments modal did. */
+    AGS.features.departments.bindRows(document.getElementById('library-list'), closeLibrary);
     document.getElementById('library-save').addEventListener('click', saveToLibrary);
     document.getElementById('library-close').addEventListener('click', closeLibrary);
     document.getElementById('library-list').addEventListener('click', (ev) => {
@@ -180,9 +211,11 @@
     libraryAll,
     renderLibrary,
     openLibrary,
+    setLibraryTab,
     closeLibrary,
     saveToLibrary,
     openLibraryGraph,
+    snapshotCurrent,
     downloadFromLibrary,
     deleteFromLibrary,
   };

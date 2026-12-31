@@ -44,6 +44,92 @@ test('departmentOverviewGraph lays out one Agent card per readable agent between
   assert.equal(new Set(graph.nodes.map((n) => `${n.x},${n.y}`)).size, 4, 'every node gets its own grid spot');
 });
 
+test('departmentOverviewGraph routes agents through a supervisor with per-agent write keys', () => {
+  const group = {
+    id: 'finance', label: 'Finance', unassigned: false,
+    agents: [
+      { id: 'fire', name: 'FIRE', template: 'critic', maxTokens: 2048, system: 'fire criteria' },
+      { id: 'tax', name: 'Tax', template: 'critic', maxTokens: 2048, system: 'tax criteria' },
+      {
+        id: 'director', name: 'Director', system: 'brief the owner',
+        writes: ['messages'],
+        contextKeys: ['fire', 'tax'],
+        supervises: ['fire', 'tax'],
+      },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  assert.deepEqual(graph.nodes.map((n) => [n.id, n.type]), [
+    ['dept-start', 'start'],
+    ['dept-fire', 'llm'],
+    ['dept-tax', 'llm'],
+    ['dept-director', 'llm'],
+    ['dept-end', 'end'],
+  ]);
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  assert.deepEqual(byId.get('dept-fire').config.writes, ['fire'], 'agents write their own verdict keys');
+  assert.deepEqual(byId.get('dept-tax').config.writes, ['tax']);
+  assert.deepEqual(byId.get('dept-director').config.writes, ['messages'], 'the director owns the chat output');
+  assert.deepEqual(byId.get('dept-director').config.contextKeys, ['fire', 'tax']);
+  const flow = graph.edges.filter((e) => e.kind === 'flow');
+  assert.deepEqual(flow.map((e) => [e.from, e.to]), [
+    ['dept-start', 'dept-fire'],
+    ['dept-start', 'dept-tax'],
+    ['dept-fire', 'dept-director'],
+    ['dept-tax', 'dept-director'],
+    ['dept-director', 'dept-end'],
+  ]);
+  assert.deepEqual(
+    graph.schema.map((c) => c.key),
+    ['fire', 'tax'],
+    'the executor must declare the write channels the agents use',
+  );
+});
+
+test('departmentOverviewGraph keeps a no-supervisor department fan-out with no extra schema', () => {
+  const group = {
+    id: 'plain', label: 'Plain', unassigned: false,
+    agents: [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  assert.deepEqual(graph.schema, []);
+  const flow = graph.edges.filter((e) => e.kind === 'flow');
+  assert.deepEqual(flow.map((e) => [e.from, e.to]), [
+    ['dept-start', 'dept-a'],
+    ['dept-a', 'dept-end'],
+    ['dept-start', 'dept-b'],
+    ['dept-b', 'dept-end'],
+  ]);
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  assert.deepEqual(
+    byId.get('dept-a').config.writes,
+    ['messages'],
+    'legacy fan-out agents keep writing the shared thread',
+  );
+});
+
+test('agentOverviewSeed prefers the def overviewSystem and carries maxTokens', () => {
+  const group = {
+    id: 'g', label: 'G', unassigned: false,
+    agents: [
+      {
+        id: 'critic',
+        name: 'Critic',
+        template: 'critic',
+        overviewSystem: 'def overview voice',
+        maxTokens: 2048,
+      },
+    ],
+  };
+  const graph = departmentOverviewGraph(group);
+  const node = graph.nodes.find((n) => n.id === 'dept-critic');
+  assert.equal(node.config.system, 'def overview voice');
+  assert.equal(node.config.maxTokens, 2048);
+});
+
 test('departmentOverviewGraph wraps to a second row past three agents and is deterministic', () => {
   const agents = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id.toUpperCase() }));
   const group = { id: 'x', label: 'X', unassigned: false, agents };

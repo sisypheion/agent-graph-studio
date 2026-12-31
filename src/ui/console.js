@@ -52,7 +52,8 @@
       : state.consoleTab === 'runs' ? 'runs-body'
         : state.consoleTab === 'reports' ? 'reports-body'
           : state.consoleTab === 'documents' ? 'documents-body'
-            : 'console-body';
+            : state.consoleTab === 'trails' ? 'trails-console-body'
+              : 'console-body';
     return document.getElementById(id);
   }
 
@@ -228,5 +229,5 @@
     }
   }
 
-  AGS.ui.console = { openConsole, consoleToggle, consoleExpand, log, toast, setSuppressed, bind };
+  AGS.ui.console = { openConsole, consoleToggle, consoleExpand, activePanelBody, log, toast, setSuppressed, bind };
 })(globalThis.AGS = globalThis.AGS || {});

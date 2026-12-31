@@ -62,12 +62,17 @@
     const pick = (key, vals) => (vals.length ? vals : list(resolved[key]));
     const seed = graph.llmSeedFromDef({
       ...resolved,
-      system: resolved.system || first.system || '',
+      overviewSystem: '',
+      system: resolved.overviewSystem || resolved.system || first.system || '',
       model: resolved.model || first.model || '',
       tools: pick('tools', union('tools')),
       skills: pick('skills', union('skills')),
       mcp: pick('mcp', union('mcp')),
       maxIterations: Math.max(1, resolved.maxIterations || 1, ...steps.map((s) => (s && Number.isFinite(s.maxIterations) ? s.maxIterations : 1))),
+      maxTokens: Math.max(
+        resolved.maxTokens || 0,
+        ...steps.map((s) => (s && Number.isFinite(s.maxTokens) ? s.maxTokens : 0)),
+      ),
     });
     seed.agentCard = true;
     seed.agentSteps = steps.length;
@@ -104,11 +109,46 @@
       ...agentNodes,
       graph.mkNode('end', x0 + cols * dx, midY, 'dept-end', { title: 'End' }),
     ];
-    const edges = [];
+    /* A member that supervises others (def declares `supervises`) becomes
+       the department's director: supervised agents each write their verdict
+       to their own state key (never the shared thread, so nobody anchors on
+       an earlier agent's prose), the director reads exactly those keys via
+       its def's contextKeys, and the chat/End output is the director's brief
+       alone. Full opinions stay in the documents store, not the chat. */
+    const supervisorDef = readable
+      .map((a) => ({ agent: a, def: graph.normalizeAgentDef(a) }))
+      .find(({ def }) => def.supervises.length);
+    const supervisedIds = supervisorDef
+      ? supervisorDef.def.supervises.filter((id) => readable.some((a) => a.id === id))
+      : [];
+    const supervisorId = supervisorDef ? supervisorDef.agent.id : null;
+    /* State keys are the agent ids themselves - the director def's
+       contextKeys name agent ids, so a write channel and a read key are the
+       same string and the wiring cannot drift. */
+    const channelSchema = supervisedIds.map((id) => ({ key: id, type: 'str' }));
     for (const n of agentNodes) {
+      if (supervisedIds.includes(n.config.agentId)) n.config.writes = [n.config.agentId];
+    }
+    const edges = [];
+    const endNode = nodes[nodes.length - 1];
+    const hasDirector = !!(supervisorId && supervisedIds.length);
+    for (const n of agentNodes) {
+      const isDirected = hasDirector && n.id !== 'dept-' + supervisorId && supervisedIds.includes(n.id.replace('dept-', ''));
+      if (hasDirector && n.id === 'dept-' + supervisorId) {
+        for (const t of supervisedIds) {
+          edges.push({ id: `e-${t}-dir`, from: `dept-${t}`, to: n.id, fromPort: null, kind: 'flow' });
+        }
+        edges.push({ id: `e-${n.id}-end`, from: n.id, to: 'dept-end', fromPort: null, kind: 'flow' });
+        continue;
+      }
+      if (isDirected) {
+        edges.push({ id: `e-${n.id}-in`, from: 'dept-start', to: n.id, fromPort: null, kind: 'flow' });
+        continue; // the supervised agent's out-edge lands on the director
+      }
       edges.push({ id: `e-${n.id}-in`, from: 'dept-start', to: n.id, fromPort: null, kind: 'flow' });
       edges.push({ id: `e-${n.id}-out`, from: n.id, to: 'dept-end', fromPort: null, kind: 'flow' });
     }
+    endNode.config.writes = [];
     const seen = new Set();
     const relate = (fromId, toId, label) => {
       if (!toId || toId === fromId || !inGroup.has(toId)) return;
@@ -125,7 +165,7 @@
     }
     return {
       name: `Department overview — ${group.label}`,
-      schema: [],
+      schema: channelSchema,
       breakpoints: [],
       nodes,
       edges,

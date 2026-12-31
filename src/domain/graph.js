@@ -57,11 +57,21 @@
       description: typeof d.description === 'string' ? d.description : '',
       role: typeof d.role === 'string' ? d.role : '',
       system: typeof d.system === 'string' ? d.system : '',
+      /* overviewSystem replaces the collapsed single-node view's prompt only
+         (department overview / agent cards); the full agent subgraph keeps
+         the template's per-step systems. Instance fields override template
+         ones is the rule this field lets a def follow without rewriting the
+         template's steps. */
+      overviewSystem: typeof d.overviewSystem === 'string' ? d.overviewSystem : '',
       model: typeof d.model === 'string' ? d.model : '',
       tools: stringList(d.tools),
       skills: stringList(d.skills),
       mcp: stringList(d.mcp),
       maxIterations: Number.isFinite(d.maxIterations) && d.maxIterations >= 1 ? Math.round(d.maxIterations) : 1,
+      maxTokens: Number.isFinite(d.maxTokens) && d.maxTokens >= 64 ? Math.round(d.maxTokens) : 0,
+      writes: stringList(d.writes),
+      contextKeys: stringList(d.contextKeys),
+      supervises: stringList(d.supervises),
       memory,
       files,
       template: typeof d.template === 'string' && d.template.trim() ? d.template.trim() : null,
@@ -131,6 +141,8 @@
       if (d.mcp.length) seed.mcp = [...new Set([...(seed.mcp || []), ...d.mcp])];
       const mi = Number.isFinite(s.maxIterations) && s.maxIterations >= 1 ? Math.round(s.maxIterations) : Number.isFinite(tpl.maxIterations) && tpl.maxIterations >= 1 ? Math.round(tpl.maxIterations) : d.maxIterations;
       if (mi > 1) seed.maxIterations = mi;
+      const mt = Number.isFinite(s.maxTokens) && s.maxTokens >= 64 ? Math.round(s.maxTokens) : d.maxTokens;
+      if (mt >= 64) seed.maxTokens = mt;
       return seed;
     });
     return {
@@ -154,6 +166,9 @@
     if (d.mcp.length) seed.mcp = d.mcp;
     if (d.files.length) seed.files = d.files;
     if (d.maxIterations > 1) seed.maxIterations = d.maxIterations;
+    if (d.maxTokens >= 64) seed.maxTokens = d.maxTokens;
+    if (d.writes.length) seed.writes = d.writes;
+    if (d.contextKeys.length) seed.contextKeys = d.contextKeys;
     return seed;
   }
 

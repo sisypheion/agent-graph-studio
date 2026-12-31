@@ -13,15 +13,11 @@
   let servedTarget = null; // name of the served finance design currently open, if any
 
   function syncButton() {
-    const btn = document.getElementById('btn-save-back');
-    if (!btn) return;
-    btn.hidden = !servedTarget;
-    if (servedTarget) {
-      btn.title = `Write changes back to served finance graph "${servedTarget}"`;
-      btn.setAttribute('aria-label', `Save back to ${servedTarget}`);
-    } else {
-      btn.title = 'Write changes back to the served finance graph';
-      btn.setAttribute('aria-label', 'Save back to served finance graph');
+    // download-modal row (plan step 4): the same action reachable from the modal
+    const row = document.getElementById('modal-save-back');
+    if (row) {
+      row.hidden = !servedTarget;
+      row.textContent = servedTarget ? `Save back to finance (${servedTarget})` : 'Save back to finance';
     }
   }
 
@@ -44,8 +40,6 @@
       return;
     }
     if (!confirm(`Save changes back to served finance graph "${target}"? This overwrites the file on disk.`)) return;
-    const btn = document.getElementById('btn-save-back');
-    if (btn) btn.disabled = true;
     try {
       const graph = JSON.parse(graphJson());
       const res = await fetch(`/components/subgraphs/${encodeURIComponent(target)}`, {
@@ -61,11 +55,10 @@
       fx.refreshDesigns();
       consoleUi.log(`Saved "${graph.name}" back to served finance graph "${savedName}"`, 'ok');
       consoleUi.toast(`Saved ${graph.name} back to finance`);
+      AGS.features.dirty && AGS.features.dirty.markClean('served save-back');
     } catch (err) {
       consoleUi.log(`Could not save "${target}" back to finance: ${err.message}`, 'warn');
       consoleUi.toast(`Save back failed: ${err.message}`, true);
-    } finally {
-      if (btn) btn.disabled = false;
     }
   }
 
@@ -73,8 +66,8 @@
   function bind() {
     if (bound) return;
     bound = true;
-    const btn = document.getElementById('btn-save-back');
-    if (btn) btn.addEventListener('click', saveToServed);
+    const row = document.getElementById('modal-save-back');
+    if (row) row.addEventListener('click', saveToServed);
     syncButton();
   }
 

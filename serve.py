@@ -357,6 +357,45 @@ AGENTS_COMPONENTS_GRAPHS_DIR_ENV = "AGENTS_COMPONENTS_GRAPHS_DIR"
 # No "." in the charset: a whitelisted name can never carry a traversal path.
 _AGENTS_COMPONENT_GRAPH_FILE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}\.graph\.json")
 
+# Production monitor under /agents/monitor and /agents/store/<collection>
+# (plan docs/plans/2026-12-29-production-monitor.md). Same guard philosophy as
+# the routes above: fullmatch whitelists before any filesystem access, roots
+# resolved per request (never at import), Cache-Control: no-store, zero
+# writes — the evidence store stays read-only for the studio.
+AGENTS_STORE_DIR_ENV = "AGENTS_STORE_DIR"
+_AGENTS_STORE_COLLECTION_RE = re.compile(r"(?:briefs|verdicts|parked)")
+# The file behind each collection is taken from this mapping, never joined
+# from the request string: even the whitelisted collections can only resolve
+# into this fixed subtree.
+AGENTS_STORE_FILES = {
+    "briefs": "briefs.jsonl",
+    "verdicts": "verdicts.jsonl",
+    "parked": "research/parked.jsonl",
+}
+_AGENTS_STORE_TAIL_BYTES = 256 * 1024
+_AGENTS_STORE_MAX_ITEMS = 300
+
+# Escalation vocabulary mirror of the production harness's notify helper
+# ("failed" / "waiting" / "stale"; NOPROPOSAL is never an escalation, and a
+# never-run graph is a missing install, not a lapse). The studio is
+# stdlib-only and must not import production-harness code, so these two
+# constants are a courtesy duplicate — if notify.py's horizon changes, this
+# mirror moves with a note in the plan doc. The weekly-slot staleness check
+# notify.py performs is replaced by an age heuristic (§5.3): every completed
+# tick — NOPROPOSAL included — rewrites last.txt, so an honest stop cannot
+# false-positive stale and a moved cadence slot cannot silence the word.
+AGENTS_MONITOR_WAITING_MAX_DAYS = 14
+AGENTS_MONITOR_STALE_DAYS = 8
+# A run is identified by run_id (the run's start ts), not by the stamp file's
+# name (the run's end ts): 20261221T080115Z.json pairs with run_id
+# 20261221T080055Z.
+_AGENTS_RUN_TS_RE = re.compile(r"\d{8}T\d{6}Z")
+# Only the newest N stamps are re-parsed for their run_id on a monitor
+# request; older stamps beyond the cap contribute their file stem, so a long
+# history cannot turn a read-only listing into a stamp re-read.
+_AGENTS_MONITOR_STAMP_PARSE_CAP = 40
+_AGENTS_ATTENTION_RANK = {"failed": 0, "waiting": 1, "stale": 2}
+
 
 def ollama_json(path, payload=None, timeout=20):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
@@ -649,7 +688,10 @@ def agents_first_line(graph_dir):
     return line or None
 
 
-def agents_files_rows(graph_dir):
+def _agents_file_stats(graph_dir):
+    """(name, stat) for symlink-free regular files, newest first. A file that
+    vanished between the listing and its stat is skipped; an unreadable
+    directory is an empty listing, never an error."""
     named = []
     try:
         for entry in graph_dir.iterdir():
@@ -664,6 +706,250 @@ def agents_files_rows(graph_dir):
     except OSError:
         return []
     named.sort(key=lambda item: (item[1].st_mtime_ns, item[0]), reverse=True)
+    return named
+
+
+def agents_store_root():
+    # Resolved at request time, never at import: pointing AGENTS_STORE_DIR at
+    # a moved store tree takes effect without a server restart, exactly like
+    # AGENTS_RUNS_DIR above (the store root holds the JSONL evidence files and
+    # research/notified.json; runs/ sits inside it but has its own resolver,
+    # because /agents/runs predates the store and keeps its own env var).
+    return Path(os.environ.get(AGENTS_STORE_DIR_ENV) or "./agent-store").expanduser()
+
+
+def agents_store_rows(collection):
+    """One store collection's items, newest first, tail-capped.
+
+    JSONL stores append, so the newest item is the last line; reading a
+    bounded tail keeps a long store file from loading whole on every view.
+    One unparseable line degrades to {"parsed": False, "raw": <line>} instead
+    of failing the listing (same per-row contract as the templates route);
+    a missing or unreadable file degrades to an empty listing, never an error.
+    """
+    file = agents_store_root() / AGENTS_STORE_FILES[collection]
+    data = b""
+    size = 0
+    try:
+        # Symlinks stay out on purpose: the read-only panel never leaves the
+        # store tree through a stray link.
+        if not file.is_symlink() and file.is_file():
+            size = file.stat().st_size
+            with open(file, "rb") as fh:
+                if size > _AGENTS_STORE_TAIL_BYTES:
+                    fh.seek(-_AGENTS_STORE_TAIL_BYTES, os.SEEK_END)
+                data = fh.read(_AGENTS_STORE_TAIL_BYTES)
+    except OSError:
+        return str(file), [], False
+    if size > _AGENTS_STORE_TAIL_BYTES and b"\n" in data:
+        data = data[data.index(b"\n") + 1:]  # drop the cut first line
+    rows = []
+    for raw_line in data.split(b"\n"):
+        text = raw_line.decode("utf-8", "replace").strip()
+        if not text:
+            continue
+        try:
+            row = json.loads(text)
+            if not isinstance(row, dict):
+                raise ValueError("store line is not a JSON object")
+            row["parsed"] = True
+            rows.append(row)
+        except ValueError as exc:
+            rows.append({"parsed": False, "raw": text, "error": f"{type(exc).__name__}"})
+    truncated = size > _AGENTS_STORE_TAIL_BYTES or len(rows) > _AGENTS_STORE_MAX_ITEMS
+    return str(file), list(reversed(rows))[:_AGENTS_STORE_MAX_ITEMS], truncated
+
+
+def agents_newest_stamp(graph_dir):
+    """Newest whitelisted stamp as (name, parsed json, mtime ISO); a missing
+    or unreadable stamp degrades to (None, None, None). The stamp file name
+    carries the run's end ts, so the newest NAME is the newest stamp — a
+    deterministic read that no stat race can make lie."""
+    newest = None
+    for name, st in _agents_file_stats(graph_dir):
+        if _AGENTS_STAMP_RE.fullmatch(name):
+            if newest is None or name > newest[0]:
+                newest = (name, st)
+    if newest is None:
+        return None, None, None
+    name = newest[0]
+    payload = None
+    try:
+        parsed = json.loads((graph_dir / name).read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            payload = parsed
+    except (OSError, ValueError):
+        payload = None
+    return name, payload, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(newest[1].st_mtime))
+
+
+def agents_stamp_run_id(name, stamp):
+    """A stamp's run identity: the JSON's run_id (the run's start ts), else the
+    stamp file's stem (the run's end ts) when the JSON is unreadable/absent —
+    the deep-link resolver accepts either spelling."""
+    if isinstance(stamp, dict) and isinstance(stamp.get("run_id"), str) \
+            and _AGENTS_RUN_TS_RE.fullmatch(stamp["run_id"]):
+        return stamp["run_id"]
+    if isinstance(name, str) and name.endswith(".json"):
+        return name[: -len(".json")]
+    return None
+
+
+def agents_status_word(stamp, last_line):
+    """Production truth first: the stamp's own stamp_line word. A
+    NOPROPOSAL honest stop stamps finished:false (S135), so the line word —
+    not finished/awaiting_review — is the truth the monitor shows; and an
+    honest_stop:true stamp reads neutral NOPROPOSAL even when the line word
+    got a 'FAILED' prefix. Falls back to awaiting_review / finished, then to
+    the last.txt line's own first token; anything unparseable is unknown."""
+    if isinstance(stamp, dict):
+        if stamp.get("honest_stop") is True:
+            return "NOPROPOSAL"
+        line = stamp.get("stamp_line")
+        if isinstance(line, str) and line.strip():
+            return line.strip().split(" ")[0]
+        if stamp.get("awaiting_review") is True:
+            return "WAITING"
+        if stamp.get("finished") is True:
+            return "OK"
+        if stamp.get("finished") is False:
+            return "FAILED"
+    text = str(last_line or "").strip()
+    return text.split(" ")[0] if text else "unknown"
+
+
+def agents_runs_set(graph_dir):
+    """The set of distinct run ids, sorted: trace and aborted rows contribute
+    their stems; stamp rows contribute their JSON's run_id (their stem when
+    beyond the parse cap or unreadable). One run that wrote a stamp AND a
+    trace is one run — the set is what openRef resolves deep links against."""
+    run_ids = set()
+    parsed = 0
+    for name, _st in _agents_file_stats(graph_dir):
+        kind = agents_run_kind(name)
+        if kind == "trace":
+            run_ids.add(name[: -len(".trace.jsonl")])
+        elif kind == "aborted":
+            run_ids.add(name[: -len(".aborted.txt")])
+        elif kind == "stamp":
+            run_id = None
+            if parsed < _AGENTS_MONITOR_STAMP_PARSE_CAP:
+                try:
+                    stamp = json.loads((graph_dir / name).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    stamp = None
+                parsed += 1
+                if isinstance(stamp, dict) and isinstance(stamp.get("run_id"), str) \
+                        and _AGENTS_RUN_TS_RE.fullmatch(stamp["run_id"]):
+                    run_id = stamp["run_id"]
+            run_ids.add(run_id or name[: -len(".json")])
+    return sorted(run_ids)
+
+
+def agents_escalation_rows(graphs, ledger):
+    """Escalation rows for the monitor: the same findings notify.escalations()
+    pages for, enriched with the ids a deep link needs (stamp name, run_id,
+    trace) and the suppression time every dialog recorded
+    (research/notified.json, keyed graph:kind). Read-only mirror of the
+    notification's own vocabulary (see the constants above)."""
+    rows = []
+    for row in graphs:
+        graph = row["graph"]
+        line = str(row.get("last_line") or "")
+        word = line.split(" ")[0] if line.strip() else ""
+        age = row["age_days"]
+        kind = None
+        days = None
+        if word == "FAILED":
+            # A failed run is loud regardless of age (notify's first branch has
+            # no age test; standing faults rate-limit through the ledger).
+            kind = "failed"
+        elif word == "WAITING" and age is not None and age > AGENTS_MONITOR_WAITING_MAX_DAYS:
+            # A dangling review gate: nobody inside the studio can resolve it.
+            kind = "waiting"
+            days = age
+        elif age is not None and age > AGENTS_MONITOR_STALE_DAYS:
+            # No completed tick rewrote the graph in > 1 slot width: the
+            # cadence stopped running (any stamp word — the rewrites are what
+            # prove a cadence alive).
+            kind = "stale"
+            days = age
+        if kind is None:
+            continue
+        stamp = row["stamp"] if isinstance(row.get("stamp"), dict) else None
+        trace = stamp.get("trace") if stamp else None
+        rows.append({
+            "graph": graph,
+            "kind": kind,
+            "detail": line if line else None,
+            "days": days,
+            "stamp": row.get("last_stamp"),
+            "run_id": agents_stamp_run_id(row.get("last_stamp"), stamp),
+            "artifact_rel": f"{graph}/last.txt",
+            "stamp_path": f"{graph}/{row['last_stamp']}" if row.get("last_stamp") else None,
+            "trace_path": trace if isinstance(trace, str) and trace else None,
+            "announced": ledger.get(f"{graph}:{kind}") if isinstance(ledger, dict) else None,
+        })
+    rank = {"failed": 0, "waiting": 1, "stale": 2}
+    rows.sort(key=lambda r: (rank[r["kind"]], r["graph"]))
+    return rows
+
+
+def agents_monitor_payload():
+    """One-request discovery summary for the Production tab: per graph the run
+    count, the current status word, the newest stamp (parsed) and the verbatim
+    last line — plus the escalation rows (attention-first) and the
+    announcement ledger, so the UI banner can show what was already
+    announced. No polling: one fetch per view entry and per Refresh click."""
+    root = agents_runs_root()
+    ledger = {}
+    ledger_file = agents_store_root() / "research" / "notified.json"
+    try:
+        if not ledger_file.is_symlink() and ledger_file.is_file():
+            raw = json.loads(ledger_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                ledger = raw
+    except (OSError, ValueError):
+        ledger = {}
+    now = time.time()
+    graphs = []
+    try:
+        subs = sorted((e for e in root.iterdir() if not e.is_symlink() and e.is_dir()),
+                      key=lambda e: e.name)
+    except OSError:
+        subs = []
+    for sub in subs:
+        if not _AGENTS_GRAPH_RE.fullmatch(sub.name):
+            continue  # a non-graph directory under root is simply not listed
+        line = agents_first_line(sub)
+        stamp_name, stamp, stamp_mtime = agents_newest_stamp(sub)
+        age_days = None
+        try:
+            age_days = round((now - (sub / "last.txt").stat().st_mtime) / 86400.0, 2)
+        except OSError:
+            age_days = None  # a never-run graph: an install question, not a lapse
+        run_ids = agents_runs_set(sub)
+        graphs.append({
+            "graph": sub.name,
+            "runs": len(run_ids),
+            "run_ids": run_ids,
+            "status": agents_status_word(stamp, line),
+            "last_stamp": stamp_name,
+            "last_stamp_mtime": stamp_mtime,
+            "stamp": stamp,
+            "last_line": line,
+            "age_days": age_days,
+        })
+    escalations = agents_escalation_rows(graphs, ledger)
+    kind_of = {row["graph"]: row["kind"] for row in escalations}
+    graphs.sort(key=lambda row: (_AGENTS_ATTENTION_RANK.get(kind_of.get(row["graph"]), 3),
+                                 row["graph"]))
+    return {"root": str(root), "graphs": graphs, "escalations": escalations,
+            "alerts_ledger": ledger}
+
+
+def agents_files_rows(graph_dir):
+    named = _agents_file_stats(graph_dir)
     return [
         {
             "name": name,
@@ -975,6 +1261,27 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "not found"}, 404)
                 return
             self.send_json({"name": str(graph.get("name") or name), "graph": graph})
+            return
+        if path == "/agents/monitor":
+            # Read-only discovery summary for the Production tab. One request
+            # per view entry, never a polling loop.
+            self.send_json(agents_monitor_payload())
+            return
+        if path.startswith("/agents/store/"):
+            # Read-only JSONL store views (briefs / verdicts / parked). The
+            # collection only reaches the file via the AGENTS_STORE_FILES
+            # mapping, never by joining the request string.
+            collection = path[len("/agents/store/"):]
+            if not _AGENTS_STORE_COLLECTION_RE.fullmatch(collection):
+                self.send_json({"error": "not found"}, 404)
+                return
+            file, rows, truncated = agents_store_rows(collection)
+            self.send_json({
+                "collection": collection,
+                "file": file,
+                "items": rows,
+                "truncated": truncated,
+            })
             return
         if any(part.startswith(".") for part in path.split("/") if part):
             self.send_error(404)

@@ -95,16 +95,6 @@
 ::-webkit-scrollbar-thumb:hover { background: #313b4f; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* departments modal */
-.departments-card { width: min(760px, 100%); }
-#departments-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 4px 18px 14px;
-  overflow-y: auto;
-  max-height: 56vh;
-}
 .dept-group { display: flex; flex-direction: column; gap: 8px; }
 .dept-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 6px; border-bottom: 1px solid var(--border); }
 .dept-name { font-size: 12.5px; font-weight: 650; letter-spacing: 0.02em; color: var(--text); }
@@ -205,15 +195,6 @@
 /* v2 polish */
 .template-card { font: inherit; font-family: var(--sans); appearance: none; }
 
-/* run trails modal */
-#trails-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 4px 18px 14px;
-  overflow-y: auto;
-  max-height: 58vh;
-}
 .trails-backbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
 .trails-list { display: flex; flex-direction: column; gap: 8px; }
 .trails-row { align-items: flex-start; }
@@ -246,15 +227,87 @@
   border-radius: 999px;
   background: var(--bg-2);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
 }
-.trail-badge.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.08); }
-.trail-badge.err { color: #fca5a5; border-color: rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.08); }
-.trail-badge.warn { color: #f3d38a; border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.08); }
+.trail-badge.ok { color: var(--green); border-color: var(--ok-border); background: var(--ok-tint); }
+.trail-badge.err { color: var(--err-fg); border-color: var(--err-border); background: var(--err-tint); }
+.trail-badge.warn { color: var(--warn-fg); border-color: var(--warn-border); background: var(--warn-tint); }
+.trail-badge.noop { color: var(--muted); border-color: var(--border-2); background: transparent; }
+
+/* Production monitor: graphs level, escalation banner, store views. Tone
+   tokens come from tokens.css; red stays confined to badges and thin
+   2px-left-border banners tints (never a large red surface). */
+.trail-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.trail-card.tone-err { border-color: var(--err-border); border-left-width: 2px; background: var(--err-tint); }
+.trail-card.tone-warn { border-color: var(--warn-border); border-left-width: 2px; background: var(--warn-tint); }
+.trail-card.tone-noop { border-color: var(--border-2); border-left-width: 2px; background: transparent; }
+.trail-body { font-family: var(--sans); font-size: 10.5px; line-height: 1.5; color: var(--text); }
+.trail-verbatim {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+}
+.monitor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex: none; }
+.monitor-title { font-size: 13px; font-weight: 700; }
+.monitor-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.monitor-head-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.monitor-asof { font-family: var(--mono); }
+.monitor-banner { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.monitor-banner-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-2);
+}
+.monitor-banner-row.tone-err { border-color: var(--err-border); border-left: 2px solid var(--err-fg); background: var(--err-tint); }
+.monitor-banner-row.tone-warn { border-color: var(--warn-border); border-left: 2px solid var(--warn-fg); background: var(--warn-tint); }
+.monitor-banner-head { display: flex; align-items: center; gap: 8px; }
+.monitor-banner-kind { font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.monitor-banner-kind.tone-err { color: var(--err-fg); }
+.monitor-banner-kind.tone-warn { color: var(--warn-fg); }
+.monitor-banner-kind.tone-noop { color: var(--muted); }
+.monitor-banner-detail {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+}
+.monitor-notice {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  padding: 6px 9px;
+  margin-bottom: 8px;
+}
+.monitor-footer { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex: none; flex-wrap: wrap; }
+.monitor-cap { margin-top: 6px; }
 .trail-detail { display: flex; align-items: flex-start; gap: 8px; margin-top: 3px; font-size: 10.5px; line-height: 1.45; }
 .trail-detail-label {
   flex: none;
@@ -267,6 +320,18 @@
   color: var(--muted-2);
 }
 .trail-detail-value { color: var(--muted); overflow-wrap: anywhere; }
+.trail-answer { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--fg); }
+/* The drafts card ran the same .trail-detail flex row as the one-line evidence rows, so long
+   values collapsed to one-char slivers at the card edge and spilled 40k px under the drawer
+   (hit live 2026-12-30). Now it stacks one value per full-width row and scrolls inside the
+   strip; the folds put the two longest values (briefs, proposal: 2.7k / 6k chars) behind
+   one-line chips, so the folded card is ~270px instead of unbounded and scrolls a little. */
+.trail-answers { flex: 0 0 196px; flex-wrap: wrap; overflow-y: auto; }
+.trail-answers > .trail-detail-label, .trail-answers > .trail-detail-value { flex: 0 0 100%; min-width: 0; }
+.trail-fold > summary { cursor: pointer; display: flex; align-items: baseline; gap: 8px; list-style: none; }
+.trail-fold > summary::-webkit-details-marker { display: none; }
+.trail-fold > summary b { color: var(--fg); }
+.trail-fold[open] .trail-answer { margin-top: 6px; }
 .trail-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .trail-chip {
   font-family: var(--mono);

@@ -7,8 +7,6 @@
   AGS.features = AGS.features || {};
 
   const { esc } = AGS.core.util;
-  const modalUi = AGS.ui.modal;
-  const overlayUi = AGS.ui.overlay;
   const { isAgentCard } = AGS.domain.vocabulary;
   const { groupAgentsByDepartment, departmentOverviewGraph, agentGraphFromDef } = AGS.domain.departments;
 
@@ -20,10 +18,6 @@
   let currentViewKind = 'working'; // 'working' | 'overview' | 'agent'
   let currentViewLabel = '';
   let currentViewDepartment = '';
-
-  function departmentsModal() {
-    return document.getElementById('departments-modal');
-  }
 
   function overviewBanner() {
     return document.getElementById('overview-banner');
@@ -74,8 +68,11 @@
     </div>`;
   }
 
-  function renderDepartments() {
-    const body = document.getElementById('departments-body');
+  /* Renders the department roster into a container. The Library's
+     Departments tab passes its list div; the same data + hint copy serves
+     both that tab and this module's chat entries. */
+  function renderDepartments(target) {
+    const body = target;
     if (!body) return;
     if (location.protocol === 'file:') {
       body.innerHTML = '<p class="library-empty">Agent components are served next to serve.py \u2014 open the studio from http://127.0.0.1:8770/ to browse departments.</p>';
@@ -105,18 +102,13 @@
       </section>`).join('');
   }
 
-  async function openDepartments() {
-    modalUi.open(departmentsModal());
-    renderDepartments();
+  /* Library-tab entry: same refresh flow as the departments modal, rendering
+     into the container the Library panel provides. */
+  async function renderLibraryTab(target) {
     await Promise.all([AGS.features.resources.loadAgentComponents(), AGS.features.resources.loadAgentTemplates()]);
     loadedOnce = true;
-    if (modalUi.isOpen(departmentsModal())) renderDepartments();
+    renderDepartments(target);
   }
-
-  function closeDepartments() {
-    modalUi.close(departmentsModal());
-  }
-
   /* Jump to a generated layout (department overview or one agent's graph),
      pushing the current view onto the stack. Autosave is paused while any
      generated view is shown, so "Back" restores each view exactly. */
@@ -149,7 +141,6 @@
     AGS.core.store.setAutosavePaused(true);
     applyViewGraph(graph, previousGenerated && nextGenerated);
     showOverviewBanner();
-    closeDepartments();
     return true;
   }
 
@@ -234,20 +225,6 @@
   function bind() {
     if (bound) return;
     bound = true;
-    document.getElementById('btn-departments').addEventListener('click', openDepartments);
-    document.getElementById('departments-close').addEventListener('click', closeDepartments);
-    const modal = departmentsModal();
-    modalUi.bindDismiss(modal, closeDepartments);
-    document.getElementById('departments-body').addEventListener('click', (ev) => {
-      const graphBtn = ev.target.closest('[data-agent-graph]');
-      if (graphBtn) {
-        openAgentGraph(graphBtn.dataset.agentGraph);
-        return;
-      }
-      const btn = ev.target.closest('[data-dept-overview]');
-      if (!btn) return;
-      openDepartmentOverview(btn.dataset.deptOverview);
-    });
     const back = document.getElementById('overview-back');
     if (back) back.addEventListener('click', backToWorkingGraph);
     /* Double-clicking an agent card in a department overview drills into
@@ -263,16 +240,28 @@
       const node = AGS.core.store.state.nodes.find((n) => n.id === nodeEl.dataset.id);
       if (isAgentCard(node)) openAgentGraph(node.config.agentId);
     });
-    overlayUi.register({ isOpen: () => modalUi.isOpen(modal), close: closeDepartments });
   }
 
-  /* Wired in main.js (applyGraph lives there); a no-op until then so the
-     module loads before boot. */
   AGS.features.departments = {
     bind,
-    openDepartments,
-    closeDepartments,
     renderDepartments,
+    renderLibraryTab,
+    /* Shared with the Library Departments tab: the row click delegation
+       (View graph on an agent row, View overview on a department head). */
+    bindRows(container, closeAfterJump = () => {}) {
+      container.addEventListener('click', (ev) => {
+        const graphBtn = ev.target.closest('[data-agent-graph]');
+        if (graphBtn) {
+          closeAfterJump();
+          openAgentGraph(graphBtn.dataset.agentGraph);
+          return;
+        }
+        const btn = ev.target.closest('[data-dept-overview]');
+        if (!btn) return;
+        closeAfterJump();
+        openDepartmentOverview(btn.dataset.deptOverview);
+      });
+    },
     openDepartmentOverview,
     backToWorkingGraph,
     isOverview,

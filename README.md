@@ -108,19 +108,28 @@ is the planned follow-up.
   `POST /components/subgraphs/<name>` (listed designs only; unknown or traversal
   names 404). Served designs can also still be saved to the browser library or
   downloaded.
-- **Run trails** — the trails button in the top bar opens a read-only look at
-  the research department's run evidence (served mode only). `GET /agents/runs`
-  lists the graphs under the runs root (one `{graph, runs, last}` row per
-  directory), `GET /agents/runs/<graph>` lists a graph's stamp, trace, aborted
-  and last.txt rows newest-first, and `GET /agents/runs/<graph>/<file>` streams
-  exactly those whitelisted names — any other name, or any name carrying
-  `/`, `\`, `..` or whitespace, 404s before the filesystem is touched. The runs
-  root is read per request from the `AGENTS_RUNS_DIR` environment variable
-  (no built-in root; point it at a directory holding the stamp / trace /
-  last.txt evidence layout). A stamp row shows file name, wall_ms, OK/WAITING/FAILED and
-  trace_calls; clicking a run unfolds its per-call trace lines and an aborted
-  row shows its record. Missing or unknown fields read "unknown", never an
-  invented value; nothing in the panel writes to disk.
+- **Production monitor** — the trails button in the top bar opens a read-only
+  Production panel over the finance agents' run evidence (served mode only).
+  The graphs level lists every graph with its stamp status, run count, last
+  line and a one-fetch escalation model; an escalation (a FAILED stamp or a
+  run idle at a review gate) draws a small red badge and a left-border banner
+  at the top — never a red page. Output chips open the store views (briefs,
+  verdicts, parked) rendered read-only from the jsonl files. Clicking a graph
+  lands on its run list; clicking a run unfolds its per-call trace cards and
+  receipts. Deep links (`/?tab=production&graph=<graph>&run=<stamp>`, or the
+  legacy `tab=trails` name, still accepted) jump straight
+  to a graph or a run view, and monitor badges and view state live behind one
+  fetch per view entry plus the boot-time probe — no polling. Under the panel:
+  `GET /agents/monitor` returns the graphs-and-escalations payload (no-store),
+  `GET /agents/runs/<graph>` lists a graph's stamp/trace/aborted/last.txt rows
+  newest-first, and `GET /agents/runs/<graph>/<file>` streams exactly those
+  whitelisted names — any other name, or any name carrying `/`, `\`, `..` or
+  whitespace, 404s before the filesystem is touched. The runs root defaults to
+  ./agent-runs and is read per request from the
+  `AGENTS_RUNS_DIR` environment variable. No built-in default: point it
+  at a directory holding the stamp / trace / last.txt evidence layout. Missing or
+  unknown fields read "unknown", never an invented value; nothing in the panel
+  writes to disk.
 - **Departments** — the departments button in the top bar opens a view of the
   agent library grouped by the `department` each definition declares. Each
   section shows its agent count and, per agent, name, id, role, model, tools and
@@ -399,10 +408,9 @@ Entry modes: open `index.html` directly via `file://` for the rules-based copilo
 
 ## Next steps for the real project
 
-1. Keep the JSON format as the source of truth and write a small validator in Python.
-2. Implement node bodies for one vertical slice (start, classifier, one agent, human
-   review) against a real model and a real tool.
-3. Compile with a real checkpointer and replace the breakpoint mock with LangGraph
+1. The JSON format remains the source of truth. Implement node bodies for one vertical slice
+   (start, classifier, one agent, human review) against a real model and a real tool.
+2. Compile with a real checkpointer and replace the breakpoint mock with LangGraph
    interrupts.
-4. Only then decide whether the UI should move to a framework (React Flow / Svelte
+3. Only then decide whether the UI should move to a framework (React Flow / Svelte
    Flow) or stay a generated-artifact viewer.

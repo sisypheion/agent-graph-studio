@@ -19,16 +19,66 @@
 }
 .panel-head .hint { font-size: 9.5px; font-weight: 500; letter-spacing: 0.02em; text-transform: none; color: var(--muted-2); }
 
+/* ---------- palette tips: JS singleton (src/ui/tips.js) ----------
+   [data-tip]::after (topbar.css) can't escape this palette's scroll clipping
+   (overflow-y:auto forces overflow-x:auto), so card data-tips render in a
+   fixed body-level div instead; the CSS machinery is disabled here. */
+.palette [data-tip] { position: static; }
+.palette [data-tip]::after { content: none; }
+.palette-tipbox {
+  position: fixed;
+  transform: translateY(-50%);
+  background: #0b0f17;
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  padding: 4px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 90;
+  pointer-events: none;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- palette tabs (mirrors .lib-tabs structure) ---------- */
+.pal-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.pal-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.02em;
+  padding: 8px 10px 9px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.pal-tab:hover { color: var(--text); }
+.pal-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.pal-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
 .palette-list { padding: 2px 10px 12px; overflow-y: auto; }
 .palette-group { margin-bottom: 16px; }
-.palette-group-title {
+.palette-group-title,
+.palette-group .tpl-head {
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--muted);
-  padding: 0 4px 7px;
+  padding: 6px 4px 7px;
   margin-bottom: 4px;
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 2;
   border-bottom: 1px solid var(--border);
 }
 .palette-card {
@@ -200,3 +250,50 @@
 }
 .tpl-unbind:hover { color: var(--red); background: rgba(248, 113, 113, 0.08); }
 
+/* ---------- rail band (620-799): icon-only palette; names live in the tips.
+   (<=619 the palette is a full drawer instead, rules below.) */
+@media (max-width: 799px) and (min-width: 620px) {
+  .palette .panel-head { padding: 10px 8px 6px; font-size: 10px; }
+  .palette .panel-head .hint { display: none; }
+  .pal-tabs { padding: 0 6px; gap: 0; }
+  .pal-tab { flex: 1 1 0; padding: 7px 0 8px; font-size: 10px; }
+  .palette-list { padding: 2px 6px 8px; }
+  .palette-group-title,
+  .palette-group .tpl-head,
+  .dept-sub-head { display: none; }
+  .palette-card { justify-content: center; padding: 7px 2px; }
+  .palette-text, .tpl-chip, .palette-open, .tpl-empty { display: none; }
+  .palette-foot .palette-help { display: none; }
+  .palette-foot { justify-content: center; padding: 8px 6px 10px; }
+  .palette-foot .btn { padding: 4px 6px; font-size: 9.5px; }
+}
+
+/* ---------- palette drawer (<=619): fixed overlay + scrim. The band law
+   (base.css) drops the palette from the grid so the canvas gets the full
+   width minus the 36px inspector strip. #btn-palette (canvas toolbar) and
+   the body.palette-open class carry the state; Esc goes through the
+   overlay registry (palette.js bindDrawer). */
+#btn-palette { display: none; }
+#palette-scrim { display: none; }
+@media (max-width: 619px) {
+  #btn-palette { display: grid; place-items: center; }
+  #palette-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 11, 18, 0.55);
+    z-index: 70; /* below the drawer (80) and the tipbox (90) */
+  }
+  body.palette-open #palette-scrim { display: block; }
+  .palette {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 280px;
+    z-index: 80;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    box-shadow: 12px 0 40px -12px rgba(0, 0, 0, 0.5);
+  }
+  body.palette-open .palette { transform: translateX(0); }
+}

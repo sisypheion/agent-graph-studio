@@ -17,7 +17,10 @@
 
   function renderStats() {
     const flow = state.edges.filter((e) => e.kind !== 'resource').length;
-    dom.statsEl.textContent = `${state.nodes.length} nodes \u00b7 ${flow} edges`;
+    const text = `${state.nodes.length} nodes \u00b7 ${flow} edges`;
+    dom.statsEl.textContent = text;
+    // kebab stats row mirrors the badge so both surfaces render the same string
+    dom.kebabStatsEl.textContent = text;
   }
 
   function updateEmpty() {

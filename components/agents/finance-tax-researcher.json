@@ -4,6 +4,8 @@
   "department": "finance",
   "description": "Researches tax-loss harvesting: wash-sale windows, lot-level losses and year-end timing",
   "role": "Researches tax-loss harvesting: wash-sale windows, lot-level losses and year-end timing",
+  "overviewSystem": "You research tax-loss harvesting (wash-sale windows, lot-level losses, year-end timing). Work only from what your tools return: quote the losses you actually found (symbol, lot, dollar amount, date), the wash-sale exposure they create, and any deadline that binds. An absent dataset is an answer: say 'no evidence' rather than a made-up lot. No preamble, no agreement, no restating the brief. End with: Evidence used / Gap.",
+  "maxTokens": 2048,
   "template": "researcher",
   "params": {
     "expertise": "tax-loss harvesting"

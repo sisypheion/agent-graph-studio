@@ -6,11 +6,13 @@
   const { esc } = AGS.core.util;
   const { state } = AGS.core.store;
 
+  const servedOnly = 'served mode only';
   const AREAS = [
     { tab: 'log', label: 'Execution' },
     { tab: 'documents', label: 'Documents' },
     { tab: 'runs', label: 'Runs' },
     { tab: 'reports', label: 'Reports' },
+    { tab: 'trails', label: 'Production', needsServer: servedOnly },
   ];
 
   function docCount() {
@@ -22,8 +24,16 @@
     const current = tab || state.consoleTab || 'log';
     const back = document.getElementById('btn-back-chat');
     if (back) back.hidden = current === 'chat';
+    // The Production trail is not the builder's graph: mask its name while that tab is up.
+    // Minimal fake documents (tests) may not carry querySelector: feature-detect it.
+    const nameField = typeof document.querySelector === 'function' ? document.querySelector('.graph-field') : null;
+    if (nameField) nameField.style.visibility = current === 'trails' ? 'hidden' : '';
   }
 
+  /* Node tests load this module with no window.location; treat an absent
+     location as served (Chrome tests with the real location decide the
+     disabled state). */
+  const atFileProtocol = () => typeof location !== 'undefined' && location.protocol === 'file:';
   function render() {
     if (typeof document === 'undefined') return;
     const nav = document.getElementById('chat-nav');
@@ -31,6 +41,11 @@
       nav.innerHTML = AREAS.map((area) => {
         const count = area.tab === 'documents' ? docCount() : 0;
         const badge = count ? ` <span class="chat-nav-count">${count}</span>` : '';
+        const off = area.needsServer && atFileProtocol();
+        if (off) {
+          return `<button type="button" class="btn tiny ghost chat-nav-btn" data-goto-tab="${area.tab}" disabled `
+            + `title="${esc(area.needsServer)}">` + `${esc(area.label)} <span class="chat-nav-note">${esc(area.needsServer)}</span></button>`;
+        }
         return `<button type="button" class="btn tiny ghost chat-nav-btn" data-goto-tab="${area.tab}">`
           + `${esc(area.label)}${badge}</button>`;
       }).join('');

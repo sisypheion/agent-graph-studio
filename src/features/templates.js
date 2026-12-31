@@ -274,6 +274,117 @@
           };
         },
       },
+      {
+        id: 'finance-picture',
+        title: 'Finance picture',
+        desc: 'Recalls finance memory, asks for the money facts it needs (annual income, investable assets, monthly spending, debt, target horizon, risk tolerance), then drafts a grounded financial picture every number is labelled for review.',
+        meta: '12 nodes · local memory · clarification gate · human interrupts · checkpointer',
+        graph: () => {
+          const nodes = [
+            mkNode('start', 40, 340, 'f_start', { title: 'Start', inputs: 'messages' }),
+            mkNode('recall', 240, 340, 'f_recall', {
+              title: 'Recall finance memory',
+              keys: ['income.gross', 'assets.investable'],
+              keywords: ['income', 'pay', 'expense', 'assets', 'liability', 'goal'],
+              writes: ['user_memory', 'memory_used'],
+            }),
+            mkNode('llm', 450, 340, 'f_intake', {
+              title: 'Intake', model: 'qwen3.5:9b-mlx', temperature: 0.1, maxTokens: 512,
+              system: 'Read the request and state in 2-4 sentences what financial picture the person wants (for example: can we reach a target, what does a typical month look like, how much room is there to invest). A grounding file, when present, carries the goals of the person; use it for targets, not as numbers. State the question; do not compute answers.',
+              files: [{ name: 'Grounding file', path: '$AGS_GROUNDING_FILE', purpose: 'read' }],
+              writes: ['intake'],
+            }),
+            mkNode('gap', 660, 340, 'f_gap', {
+              title: 'Finance gap check',
+              fields: [
+                { field: 'annual_income', text: 'What is your gross annual income (before tax)?', why: 'Income grounds every projection: savings rate and years to a target.', durable: true, kind: 'income', key: 'income.gross' },
+                { field: 'investable_assets', text: 'Roughly how much do you hold in investable savings today?', why: 'The starting balance drives the compounding math.', durable: true, kind: 'asset', key: 'assets.investable' },
+                { field: 'monthly_expenses', text: 'What do you spend in a typical month?', why: 'Spending sets what can be saved and the size of the cushion.', durable: true, kind: 'expense', key: 'expenses.monthly' },
+                { field: 'debts', text: 'Do you carry any debt (mortgage, car, cards), and roughly how much?', why: 'Debt changes whether the next dollar pays a balance or invests.', durable: true, kind: 'liability', key: 'debt.total' },
+                { field: 'target_horizon', text: 'What target or horizon should the picture aim at (age, amount, timeframe)?', why: 'A projection without a target cannot tell whether it succeeded.', durable: true, kind: 'goal', key: 'goal.target_horizon' },
+                { field: 'risk_tolerance', text: 'When the value drops 20 percent do you stay, or sell?', why: 'Risk tolerance decides whether the plan can run the investments it assumes.', durable: true, kind: 'preference', key: 'preference.risk_tolerance' },
+              ],
+              criticalFields: [],
+              maxQuestions: 3,
+              maxRounds: 2,
+              writes: ['info_status', 'missing_info', 'questions'],
+            }),
+            mkNode('router', 900, 340, 'f_gap_router', {
+              title: 'Information status',
+              routes: [
+                { id: 'fgr_need', label: 'needs_more', expr: "info_status == 'needs_more'" },
+                { id: 'fgr_enough', label: 'sufficient', expr: "info_status == 'sufficient'" },
+                { id: 'fgr_short', label: 'insufficient', expr: "info_status == 'insufficient'" },
+                { id: 'fgr_else', label: 'sufficient', expr: 'True' },
+              ],
+            }),
+            mkNode('ask', 900, 580, 'f_ask', {
+              title: 'Ask for money facts',
+              questions: [],
+              writes: ['answers', 'asked_fields', 'clarify_round'],
+            }),
+            mkNode('human', 1140, 580, 'f_handoff', {
+              title: 'Insufficient-information pause',
+              prompt: 'Money facts are still missing after two rounds. Either answer the remaining questions here, or keep this a rough qualitative picture.',
+              actions: ['acknowledge'],
+            }),
+            mkNode('llm', 1140, 340, 'f_draft', {
+              title: 'Financial picture draft', model: 'qwen3.5:9b-mlx', temperature: 0.3, maxTokens: 900,
+              system: 'Using the intake, the recalled memory and the collected answers, write the requested financial picture. A grounding file, when present, carries the goals of the person; frame the picture around them, but every number still comes from the person. Show any arithmetic the given numbers support, label which numbers the person supplied, keep unknown facts clearly unknown, and never present an unknown as a value.',
+              files: [{ name: 'Grounding file', path: '$AGS_GROUNDING_FILE', purpose: 'read' }],
+              writes: ['messages'],
+            }),
+            mkNode('memory', 1360, 540, 'f_log', { title: 'Visit log', backend: 'memory', threadId: 'thread_id' }),
+            mkNode('human', 1360, 340, 'f_review', {
+              title: 'Picture reviewer',
+              prompt: 'Review the financial picture: every number is either from the person or labelled as an assumption, unknown stays unknown, and the target is stated. Approve or send it back.',
+              actions: ['approve', 'send_back'], writes: ['review_notes'],
+            }),
+            mkNode('router', 1580, 340, 'f_decision', {
+              title: 'Decision',
+              routes: [
+                { id: 'f_approve', label: 'approve', expr: 'True' },
+                { id: 'f_sendback', label: 'send_back', expr: "decision == 'send_back'" },
+              ],
+            }),
+            mkNode('end', 1800, 340, 'f_end', { title: 'End', output: 'messages[-1]' }),
+          ];
+          const edges = [
+            { id: 'fe1', from: 'f_start', to: 'f_recall', fromPort: null, kind: 'flow' },
+            { id: 'fe2', from: 'f_recall', to: 'f_intake', fromPort: null, kind: 'flow' },
+            { id: 'fe3', from: 'f_intake', to: 'f_gap', fromPort: null, kind: 'flow' },
+            { id: 'fe4', from: 'f_gap', to: 'f_gap_router', fromPort: null, kind: 'flow' },
+            { id: 'fe5', from: 'f_gap_router', to: 'f_ask', fromPort: 'fgr_need', kind: 'flow' },
+            { id: 'fe6', from: 'f_gap_router', to: 'f_draft', fromPort: 'fgr_enough', kind: 'flow' },
+            { id: 'fe7', from: 'f_gap_router', to: 'f_handoff', fromPort: 'fgr_short', kind: 'flow' },
+            { id: 'fe8', from: 'f_gap_router', to: 'f_draft', fromPort: 'fgr_else', kind: 'flow' },
+            { id: 'fe9', from: 'f_ask', to: 'f_gap', fromPort: null, kind: 'flow' },
+            { id: 'fe10', from: 'f_handoff', to: 'f_end', fromPort: null, kind: 'flow' },
+            { id: 'fe11', from: 'f_draft', to: 'f_log', fromPort: null, kind: 'resource', label: 'checkpoint' },
+            { id: 'fe12', from: 'f_draft', to: 'f_review', fromPort: null, kind: 'flow' },
+            { id: 'fe13', from: 'f_review', to: 'f_decision', fromPort: null, kind: 'flow' },
+            { id: 'fe14', from: 'f_decision', to: 'f_end', fromPort: 'f_approve', kind: 'flow' },
+            { id: 'fe15', from: 'f_decision', to: 'f_draft', fromPort: 'f_sendback', kind: 'flow' },
+          ];
+          return {
+            name: 'finance-picture', nodes, edges,
+            schema: [
+              { key: 'messages', type: 'messages', reducer: 'add_messages' },
+              { key: 'intake', type: 'str', reducer: null },
+              { key: 'review_notes', type: 'str', reducer: null },
+              { key: 'user_memory', type: 'dict', reducer: null },
+              { key: 'memory_used', type: 'list', reducer: null },
+              { key: 'info_status', type: 'str', reducer: null },
+              { key: 'missing_info', type: 'list', reducer: null },
+              { key: 'questions', type: 'list', reducer: null },
+              { key: 'answers', type: 'dict', reducer: null },
+              { key: 'asked_fields', type: 'list', reducer: 'add' },
+              { key: 'clarify_round', type: 'int', reducer: null },
+              { key: 'resume_target', type: 'str', reducer: null },
+            ],
+          };
+        },
+      },
     ];
   }
 

@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 runs/
 evals/results/
+
+# Session narrative stays local-only (scrubbed from public history 2026-12-24;
+# copies of the removed artifacts sit in /tmp/ags-scrub-keep/ until relocated).
+docs/assessments/
+docs/handoffs/

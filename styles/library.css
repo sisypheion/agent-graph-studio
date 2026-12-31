@@ -19,6 +19,22 @@
   transition: border-color 0.12s, background 0.12s;
 }
 .library-row[data-lib-row], .trails-row[data-trails-graph] { cursor: pointer; }
+/* Listing rows are buttons (keyboard focusable, click activates natively):
+   strip the UA chrome so the row looks like it did as a div. */
+button.library-row, button.trails-row {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  -webkit-user-select: none;
+  user-select: none;
+}
+button.library-row:hover, button.trails-row:hover {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
 .library-row:hover { border-color: var(--border-2); background: var(--panel-2); }
 .library-row[data-lib-row]:hover, .trails-row[data-trails-graph]:hover { border-color: var(--accent); }
 .library-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

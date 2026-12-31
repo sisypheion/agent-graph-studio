@@ -167,7 +167,7 @@
       const broken = t.parsed === false;
       const idName = String(t.id || 'unknown');
       const fmt = broken ? null : templateFormat(t);
-      return `<div class="palette-card tpl-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-template="${esc(idName)}"`} title="${broken ? 'Template file could not be parsed' : 'Drag onto a File component to bind it'}">
+      return `<div class="palette-card tpl-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-template="${esc(idName)}" role="button" tabindex="0" aria-label="${esc(idName)} output template"`} data-tip="${broken ? 'Template file could not be parsed' : esc(idName) + ' — drag onto a File component to bind it'}">
         <span class="palette-icon" style="--c:#a78bfa">${TEMPLATE_ICON}</span>
         <span class="palette-text"><span class="palette-name tpl-name">${esc(idName)}${fmt ? `<i class="tpl-chip">${esc(fmt)}</i>` : ''}</span><span class="palette-desc">${esc(outputTemplateDesc(t))}</span></span>
       </div>`;
@@ -180,6 +180,12 @@
 
   function bindTemplateCards() {
     dom.paletteEl.querySelectorAll('.tpl-card[data-template]').forEach((card) => {
+      paletteUi.activateOnEnter(card);
+      card.addEventListener('click', () => {
+        /* Keyboard path: a template cannot be "added" from the palette — it
+           binds to an existing File component via drag. Say so instead of silence. */
+        consoleUi.toast('Drop the template on a File component to bind it', true);
+      });
       card.addEventListener('dragstart', (ev) => {
         ev.dataTransfer.setData('text/x-template', card.dataset.template);
         ev.dataTransfer.setData('text/plain', card.dataset.template);
@@ -241,7 +247,7 @@
     const desc = broken ? 'Unreadable agent definition \u2014 treated as unknown' : templateCardDesc(a) || 'Agent component';
     const tools = Array.isArray(a.tools) ? a.tools.filter(Boolean).length : 0;
     const toolChip = !broken && tools ? `<i class="tpl-chip agent-chip" title="Tools available to this agent">${tools} tool${tools === 1 ? '' : 's'}</i>` : '';
-    return `<div class="palette-card tpl-card agent-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-agent="${esc(id)}"`} title="${broken ? 'Agent file could not be parsed' : 'Drag onto the canvas to add this agent'}">
+    return `<div class="palette-card tpl-card agent-card${broken ? ' is-off' : ''}"${broken ? '' : ` draggable="true" data-agent="${esc(id)}" role="button" tabindex="0" aria-label="${esc(name)} agent"`} data-tip="${broken ? 'Agent file could not be parsed' : esc(name) + ' — drag onto the canvas, or press to add it'}">
       <span class="palette-icon" style="--c:#a78bfa">${ICONS.llm}</span>
       <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}${toolChip}</span><span class="palette-desc">${esc(desc)}</span></span>
     </div>`;
@@ -270,7 +276,7 @@
     const name = String(item.name || '');
     const source = String(item.source || '');
     const idAttr = source === 'library' && item.id ? ` data-design-id="${esc(String(item.id))}"` : '';
-    return `<div class="palette-card tpl-card design-card" data-design="${esc(name)}" data-design-source="${esc(source)}"${idAttr} title="Press Open to load into the editor (${esc(source)})">
+    return `<div class="palette-card tpl-card design-card" data-design="${esc(name)}" data-design-source="${esc(source)}"${idAttr} role="button" tabindex="0" aria-label="${esc(name)} design" data-tip="${esc(name)} — open in the editor (${esc(source)})">
       <span class="palette-icon" style="--c:#60a5fa">${DESIGN_ICON}</span>
       <span class="palette-text"><span class="palette-name tpl-name">${esc(name)}<i class="tpl-chip source-${esc(source)}">${esc(source)}</i></span><span class="palette-desc">${source === 'finance' ? 'Served finance graph' : 'Saved graph in this browser'}</span></span>
       <button type="button" class="btn tiny ghost palette-open" data-design-open title="Open in the editor">Open</button>
@@ -295,6 +301,14 @@
 
   function bindAgentCards() {
     dom.paletteEl.querySelectorAll('.tpl-card[data-agent]').forEach((card) => {
+      paletteUi.activateOnEnter(card);
+      card.addEventListener('click', () => {
+        /* Same insertion the canvas-drop path runs when the agent misses an
+           LLM node: build its chain at the center of the current view. */
+        const rect = dom.canvasEl.getBoundingClientRect();
+        const world = AGS.ui.drag.clientToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        addAgentNode(card.dataset.agent, world.x, world.y - 60);
+      });
       card.addEventListener('dragstart', (ev) => {
         ev.dataTransfer.setData('text/x-agent', card.dataset.agent);
         ev.dataTransfer.effectAllowed = 'copy';
@@ -306,6 +320,8 @@
 
   function bindDesignCards() {
     dom.paletteEl.querySelectorAll('.tpl-card[data-design]').forEach((card) => {
+      card.addEventListener('click', () => openDesignCard(card));
+      paletteUi.activateOnEnter(card);
       const openBtn = card.querySelector('[data-design-open]');
       if (openBtn) {
         openBtn.addEventListener('click', (ev) => {
@@ -375,9 +391,9 @@
   function bind() {
     if (bound) return;
     bound = true;
-    paletteUi.registerGroup({ html: templatesGroupHtml, bind: bindTemplateCards });
-    paletteUi.registerGroup({ html: agentsGroupHtml, bind: bindAgentCards });
-    paletteUi.registerGroup({ html: designsGroupHtml, bind: bindDesignCards });
+    paletteUi.registerGroup({ html: templatesGroupHtml, bind: bindTemplateCards, view: 'add' });
+    paletteUi.registerGroup({ html: agentsGroupHtml, bind: bindAgentCards, view: 'yours' });
+    paletteUi.registerGroup({ html: designsGroupHtml, bind: bindDesignCards, view: 'yours' });
   }
 
   AGS.features.resources = {
