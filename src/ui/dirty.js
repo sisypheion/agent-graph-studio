@@ -5,7 +5,7 @@
    and export downloads. Autosave alone never clears the dot. */
 (function (AGS) {
   'use strict';
-  AGS.features = AGS.features || {};
+  AGS.ui = AGS.ui || {};
 
   let lastWrite = null; // { where, at } of the last deliberate durable write
   let dirty = false;
@@ -41,5 +41,5 @@
     render();
   }
 
-  AGS.features.dirty = { markDirty, markClean, bind };
+  AGS.ui.dirty = { markDirty, markClean, bind };
 })(globalThis.AGS = globalThis.AGS || {});

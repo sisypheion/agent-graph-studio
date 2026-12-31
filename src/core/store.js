@@ -46,6 +46,22 @@
     dirtyHook = fn || null;
   }
 
+  let consoleTabHook = null;
+  function setConsoleTabHook(fn) {
+    consoleTabHook = fn || null;
+  }
+  function notifyConsoleTab(tab) {
+    if (consoleTabHook) consoleTabHook(tab);
+  }
+
+  let replaceSnapshotHook = null;
+  function setReplaceSnapshotHook(fn) {
+    replaceSnapshotHook = fn || null;
+  }
+  function notifyReplaceSnapshot() {
+    if (replaceSnapshotHook) replaceSnapshotHook();
+  }
+
   function saveStateSoon() {
     if (dirtyHook) dirtyHook();
     clearTimeout(saveTimer);
@@ -73,5 +89,5 @@
     }
   }
 
-  AGS.core.store = { STORAGE_KEY, state, snapshotState, saveState, saveStateSoon, setAutosavePaused, setDirtyHook, loadSaved };
+  AGS.core.store = { STORAGE_KEY, state, snapshotState, saveState, saveStateSoon, setAutosavePaused, setDirtyHook, setConsoleTabHook, notifyConsoleTab, setReplaceSnapshotHook, notifyReplaceSnapshot, loadSaved };
 })(globalThis.AGS = globalThis.AGS || {});

@@ -339,12 +339,11 @@
     if (runsBody) runsBody.hidden = next !== 'runs';
     if (dom.documentsBodyEl) dom.documentsBodyEl.hidden = next !== 'documents';
     if (dom.reportsBodyEl) dom.reportsBodyEl.hidden = next !== 'reports';
-    if (dom.trailsBodyEl) dom.trailsBodyEl.hidden = next !== 'trails';
     if (next === 'chat') renderChat();
     if (next === 'documents') AGS.ui.documents.render();
     if (next === 'runs') renderRuns();
     if (next === 'reports') reports.render();
-    if (next === 'trails') AGS.features.trails.showConsoleTrails();
+    AGS.core.store.notifyConsoleTab(next);
   }
 
   function bind() {

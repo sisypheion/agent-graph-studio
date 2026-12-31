@@ -96,7 +96,7 @@
     ));
     document.getElementById('open-replace').addEventListener('click', () => finishOpen(
       (g) => `Replaced current with ${g.name || 'graph'}: ${g.nodes.length} nodes (prior snapshot saved)`,
-      (g) => { AGS.features.library.snapshotCurrent(); fx.applyGraph(g); },
+      (g) => { AGS.core.store.notifyReplaceSnapshot(); fx.applyGraph(g); },
     ));
     document.getElementById('open-cancel').addEventListener('click', () => {
       pendingGraph = null;
@@ -164,7 +164,7 @@
     dom.graphNameEl.addEventListener('input', () => { state.name = dom.graphNameEl.value; saveStateSoon(); });
     dom.graphNameEl.addEventListener('change', () => {
       consoleUi.log(`Renamed graph to "${state.name || 'Untitled'}"`);
-      AGS.features.dirtyRenameChip();
+      dirtyRenameChip();
     });
 
     // Clicking anywhere in the field focuses the input (dot + padding included)
@@ -197,8 +197,8 @@
     pressedObs.observe(dom.inspectorEl, { childList: true });
     syncPressed();
 
-    AGS.features.dirty.bind();
-    AGS.features.dirtyRenameChip = (() => {
+    AGS.ui.dirty.bind();
+    const dirtyRenameChip = (() => {
       const chip = document.getElementById('rename-chip');
       if (!chip) return () => {};
       let hideTimer = null;

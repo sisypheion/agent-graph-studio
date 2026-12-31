@@ -178,6 +178,7 @@
   function bind() {
     if (bound) return;
     bound = true;
+    AGS.core.store.setReplaceSnapshotHook(snapshotCurrent);
     document.getElementById('btn-library').addEventListener('click', () => openLibrary());
     document.querySelectorAll('.lib-tabs .tab').forEach((b) => b.addEventListener('click', () => setLibraryTab(b.dataset.libtab)));
     /* The Departments tab rides in the Library panel: its rows open the same

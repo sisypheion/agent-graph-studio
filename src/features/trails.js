@@ -152,6 +152,10 @@
   function bind() {
     const body = document.getElementById('trails-console-body');
     if (!body || body === boundEl) return;
+    AGS.core.store.setConsoleTabHook(function (tab) {
+      if (boundEl) boundEl.hidden = tab !== 'trails';
+      if (tab === 'trails') showConsoleTrails();
+    });
     if (boundEl && boundEl.removeEventListener) boundEl.removeEventListener('click', onClick);
     boundEl = body;
     body.addEventListener('click', onClick);
